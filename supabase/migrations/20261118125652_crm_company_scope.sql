@@ -1,5 +1,5 @@
--- REVIEW ONLY. Never apply to production before the synthetic rehearsal and approval.
--- No business row, user entitlement, finance calculation or existing identifier is changed.
+-- Company-scoped CRM with the owner matrix confirmed by the portal owner.
+-- Prestação de Serviço stays in the legacy holding, unassigned and read-only pending.
 BEGIN;
 CREATE SCHEMA crm_scope_private;
 REVOKE ALL ON SCHEMA crm_scope_private FROM PUBLIC, anon, authenticated;
@@ -16,12 +16,132 @@ INSERT INTO crm_scope_private.company_map(slug,nome) VALUES
  ('assessoria','Capuzzo Assessoria & Consultoria'), ('cred','Capuzzo Cred'),
  ('ethernexus','Ether Nexus'), ('grao','Grão'), ('hortstufas','Hortstufas'),
  ('terceiriza','Terceiriza Fácil'), ('worldgym','World Gym');
--- No guessed mappings, including Grupo Capuzzo -> assessoria.
+CREATE TABLE crm_scope_private.rollback_product_ownership (
+ produto_id uuid PRIMARY KEY REFERENCES comercial_360.produtos(produto_id),
+ empresa_id uuid NOT NULL REFERENCES comercial_360.empresas(empresa_id),
+ atualizado_em timestamptz NOT NULL
+);
+CREATE TABLE crm_scope_private.rollback_created_companies (codigo text PRIMARY KEY);
+CREATE TABLE crm_scope_private.rollback_created_portal_companies (empresa_id uuid PRIMARY KEY);
+CREATE TABLE crm_scope_private.rollback_seeded_permissions (
+ usuario_id uuid NOT NULL, empresa_id uuid NOT NULL, modulo text NOT NULL,
+ PRIMARY KEY (usuario_id,empresa_id,modulo)
+);
+ALTER TABLE crm_scope_private.rollback_product_ownership ENABLE ROW LEVEL SECURITY;
+ALTER TABLE crm_scope_private.rollback_created_companies ENABLE ROW LEVEL SECURITY;
+ALTER TABLE crm_scope_private.rollback_created_portal_companies ENABLE ROW LEVEL SECURITY;
+ALTER TABLE crm_scope_private.rollback_seeded_permissions ENABLE ROW LEVEL SECURITY;
 CREATE TABLE crm_scope_private.original_functions (
  signature text PRIMARY KEY, definition text NOT NULL, backup_name text NOT NULL
 );
 ALTER TABLE crm_scope_private.original_functions ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON ALL TABLES IN SCHEMA crm_scope_private FROM PUBLIC, anon, authenticated;
+
+-- Apply the confirmed production owner matrix only when the real catalog is present.
+-- The PGlite fixture uses synthetic product codes and deliberately skips this block.
+DO $seed$ DECLARE
+ holding uuid; validator uuid; validator_count integer; actual_count integer;
+ changed_count integer; mapped_count integer; pending_links integer;
+ expected_codes text[] := ARRAY['AGRONEGOCIO','BPO_FINANCEIRO','CESSAO_CREDITO','CONSORCIO',
+  'CONSTRUCAO_CIVIL','CONSULTORIA_FINANCEIRA','ESTAGIO_PARCERIA','GESTAO_TATICA',
+  'MENTORIA_FINANCEIRA','PRESTACAO_SERVICO','SAUDE_PRIME','TITULO_PRIVADO','VILA_POTIRON'];
+BEGIN
+ IF NOT EXISTS (SELECT 1 FROM comercial_360.produtos WHERE codigo='AGRONEGOCIO') THEN RETURN; END IF;
+ LOCK TABLE comercial_360.empresas, comercial_360.produtos IN SHARE ROW EXCLUSIVE MODE;
+ SELECT empresa_id INTO holding FROM comercial_360.empresas WHERE codigo='GRUPO_CAPUZZO';
+ IF holding IS NULL THEN RAISE EXCEPTION 'Expected legacy Grupo Capuzzo holding is missing'; END IF;
+ SELECT count(*) INTO actual_count FROM comercial_360.produtos WHERE codigo=ANY(expected_codes);
+ IF actual_count<>13 THEN RAISE EXCEPTION 'Expected 13 known Grupo Capuzzo products, found %',actual_count; END IF;
+ SELECT count(*) INTO actual_count FROM comercial_360.produtos WHERE codigo=ANY(expected_codes) AND empresa_id=holding;
+ IF actual_count<>13 THEN RAISE EXCEPTION 'Product ownership changed before the confirmed mapping; stop for review'; END IF;
+ SELECT count(*) INTO pending_links FROM comercial_360.cliente_produtos cp
+ JOIN comercial_360.produtos p USING(produto_id) WHERE p.codigo='PRESTACAO_SERVICO';
+ IF pending_links<>2 THEN RAISE EXCEPTION 'Prestação de Serviço changed from the confirmed two pending links'; END IF;
+
+ SELECT count(DISTINCT a.id),(array_agg(DISTINCT a.id))[1]
+ INTO validator_count,validator
+ FROM auth.users a
+ JOIN comercial_360.crm_usuarios cu ON cu.auth_user_id=a.id AND cu.ativo
+ JOIN seguranca_comercial.usuarios sc ON sc.auth_user_id=a.id AND sc.ativo
+  AND sc.perfil<>'pendente' AND sc.pode_ver_dados_pessoais
+ JOIN erp.portal_usuarios u ON lower(u.email)=lower(a.email) AND u.ativo=1 AND u.perfil='admin'
+ WHERE a.email_confirmed_at IS NOT NULL
+  AND EXISTS(SELECT 1 FROM erp.portal_usuario_modulos gm WHERE gm.usuario_id=u.id AND gm.empresa_slug='_grupo' AND gm.modulo_id='crm');
+ IF validator_count<>1 THEN RAISE EXCEPTION 'Expected exactly one active ERP administrator authorized for CRM mapping; found %',validator_count; END IF;
+
+ INSERT INTO crm_scope_private.rollback_created_companies(codigo)
+ SELECT v.codigo FROM (VALUES
+  ('CAPUZZO_ASSESSORIA'),('CAPUZZO_CRED'),('GRAO'),('HORTSTUFAS'),('TERCEIRIZA_FACIL')
+ ) AS v(codigo) WHERE NOT EXISTS (SELECT 1 FROM comercial_360.empresas e WHERE e.codigo=v.codigo);
+ INSERT INTO comercial_360.empresas(codigo,nome,tipo)
+ SELECT v.codigo,v.nome,'empresa_grupo' FROM (VALUES
+  ('CAPUZZO_ASSESSORIA','Capuzzo Assessoria & Consultoria'),
+  ('CAPUZZO_CRED','Capuzzo Cred'),('GRAO','Grão'),('HORTSTUFAS','Hortstufas'),
+  ('TERCEIRIZA_FACIL','Terceiriza Fácil')
+ ) AS v(codigo,nome) WHERE NOT EXISTS (SELECT 1 FROM comercial_360.empresas e WHERE e.codigo=v.codigo);
+
+ INSERT INTO crm_scope_private.rollback_product_ownership(produto_id,empresa_id,atualizado_em)
+ SELECT p.produto_id,p.empresa_id,p.atualizado_em FROM comercial_360.produtos p
+ WHERE p.codigo=ANY(expected_codes);
+ UPDATE comercial_360.produtos p SET empresa_id=e.empresa_id,atualizado_em=now()
+ FROM (VALUES
+  ('AGRONEGOCIO','CAPUZZO_ASSESSORIA'),('CESSAO_CREDITO','CAPUZZO_ASSESSORIA'),
+  ('CONSORCIO','CAPUZZO_CRED'),('CONSTRUCAO_CIVIL','CAPUZZO_ASSESSORIA'),
+  ('CONSULTORIA_FINANCEIRA','CAPUZZO_ASSESSORIA'),('ESTAGIO_PARCERIA','CAPUZZO_ASSESSORIA'),
+  ('GESTAO_TATICA','CAPUZZO_ASSESSORIA'),('MENTORIA_FINANCEIRA','CAPUZZO_ASSESSORIA'),
+  ('SAUDE_PRIME','CAPUZZO_ASSESSORIA'),('TITULO_PRIVADO','CAPUZZO_ASSESSORIA'),
+  ('VILA_POTIRON','CAPUZZO_ASSESSORIA'),('BPO_FINANCEIRO','TERCEIRIZA_FACIL')
+ ) AS owner(produto_codigo,empresa_codigo)
+ JOIN comercial_360.empresas e ON e.codigo=owner.empresa_codigo
+ WHERE p.codigo=owner.produto_codigo AND p.empresa_id=holding;
+ GET DIAGNOSTICS changed_count=ROW_COUNT;
+ IF changed_count<>12 THEN RAISE EXCEPTION 'Expected to assign 12 products, assigned %',changed_count; END IF;
+
+ UPDATE crm_scope_private.company_map m SET empresa_id=e.empresa_id,validated_at=now(),validated_by=validator,
+ evidence=CASE m.slug
+  WHEN 'ethernexus' THEN 'Slug Ether Nexus confirmado com o catálogo comercial existente.'
+  WHEN 'worldgym' THEN 'Slug World Gym confirmado com o catálogo e o produto ACOES_WORD_GYM.'
+  ELSE 'Matriz de titularidade confirmada pelo responsável do Portal em 2026-12-01.' END
+ FROM (VALUES
+  ('assessoria','CAPUZZO_ASSESSORIA'),('cred','CAPUZZO_CRED'),('ethernexus','ETHER_NEXUS'),
+  ('grao','GRAO'),('hortstufas','HORTSTUFAS'),('terceiriza','TERCEIRIZA_FACIL'),('worldgym','WORD_GYM')
+ ) AS owner(slug,empresa_codigo)
+ JOIN comercial_360.empresas e ON e.codigo=owner.empresa_codigo
+ WHERE m.slug=owner.slug;
+ GET DIAGNOSTICS mapped_count=ROW_COUNT;
+ IF mapped_count<>7 THEN RAISE EXCEPTION 'Expected to validate all 7 ERP companies, mapped %',mapped_count; END IF;
+
+ WITH created AS (
+  INSERT INTO portal_acesso.empresas_portal(empresa_id,nome)
+  SELECT m.empresa_id,m.nome FROM crm_scope_private.company_map m WHERE m.validated_at IS NOT NULL
+  ON CONFLICT (empresa_id) DO NOTHING RETURNING empresa_id
+ ) INSERT INTO crm_scope_private.rollback_created_portal_companies(empresa_id)
+ SELECT empresa_id FROM created;
+
+ WITH principals AS (
+  SELECT DISTINCT a.id AS usuario_id,u.id AS erp_id,u.perfil AS erp_perfil
+  FROM auth.users a
+  JOIN erp.portal_usuarios u ON lower(u.email)=lower(a.email) AND u.ativo=1
+  JOIN comercial_360.crm_usuarios cu ON cu.auth_user_id=a.id AND cu.ativo
+  JOIN seguranca_comercial.usuarios sc ON sc.auth_user_id=a.id AND sc.ativo
+   AND sc.perfil<>'pendente' AND sc.pode_ver_dados_pessoais
+  WHERE a.email_confirmed_at IS NOT NULL
+ ), eligible AS (
+  SELECT DISTINCT p.usuario_id,m.empresa_id
+  FROM principals p JOIN crm_scope_private.company_map m ON m.validated_at IS NOT NULL
+  WHERE (EXISTS(SELECT 1 FROM erp.portal_usuario_empresas ue WHERE ue.usuario_id=p.erp_id AND ue.empresa_slug=m.slug)
+    OR p.erp_perfil='admin' AND NOT EXISTS(SELECT 1 FROM erp.portal_usuario_empresas ue WHERE ue.usuario_id=p.erp_id))
+   AND (p.erp_perfil='admin' OR NOT EXISTS(SELECT 1 FROM erp.portal_usuario_modulos x WHERE x.usuario_id=p.erp_id AND x.empresa_slug=m.slug)
+    OR EXISTS(SELECT 1 FROM erp.portal_usuario_modulos x WHERE x.usuario_id=p.erp_id AND x.empresa_slug=m.slug AND x.modulo_id='comercial'))
+   AND (p.erp_perfil='admin' OR NOT EXISTS(SELECT 1 FROM erp.portal_empresa_status st WHERE st.slug=m.slug AND st.status='inativo'))
+ ), seeded AS (
+  INSERT INTO portal_acesso.permissoes(usuario_id,empresa_id,modulo,pode_ler,pode_gravar)
+  SELECT usuario_id,empresa_id,'comercial',true,false FROM eligible
+  ON CONFLICT (usuario_id,empresa_id,modulo) DO NOTHING
+  RETURNING usuario_id,empresa_id,modulo
+ ) INSERT INTO crm_scope_private.rollback_seeded_permissions(usuario_id,empresa_id,modulo)
+ SELECT usuario_id,empresa_id,modulo FROM seeded;
+END $seed$;
 
 -- Copy the original security functions before replacing their public contracts.
 -- Original validation, value masking and audit code remain in the private copies.
@@ -64,13 +184,12 @@ AS $$
  SELECT EXISTS(SELECT 1 FROM erp.portal_usuarios u WHERE u.id=crm_scope_private.erp_user() AND
  (u.perfil='admin' OR EXISTS(SELECT 1 FROM erp.portal_usuario_modulos m WHERE m.usuario_id=u.id AND m.empresa_slug='_grupo' AND m.modulo_id='crm')))
 $$;
--- Pending rows have no provable company: only the unrestricted ERP administrator
--- with CRM Geral may inspect them, and nobody may operate them before classification.
+-- Pending rows have no provable company: an ERP administrator with CRM Geral may
+-- inspect them even when they have company memberships; nobody may operate them.
 CREATE FUNCTION crm_scope_private.pending_access() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=''
 AS $$
  SELECT crm_scope_private.general_access() AND EXISTS(SELECT 1 FROM erp.portal_usuarios u
- WHERE u.id=crm_scope_private.erp_user() AND u.perfil='admin'
- AND NOT EXISTS(SELECT 1 FROM erp.portal_usuario_empresas e WHERE e.usuario_id=u.id))
+ WHERE u.id=crm_scope_private.erp_user() AND u.perfil='admin')
 $$;
 CREATE FUNCTION crm_scope_private.company_access(company uuid, writing boolean DEFAULT false)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=''

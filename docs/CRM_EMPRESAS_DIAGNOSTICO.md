@@ -1,5 +1,5 @@
 # CRM Geral e CRM por empresa — revisão
-Base: main 018403f, isolada em codex/crm-empresa-segregacao. Auditoria somente leitura realizada em 17–18/11/2026. Nenhuma alteração no banco real.
+Base atualizada após rebase sobre main 0c78e521. Auditoria do banco ativo realizada em 01/12/2026. A aplicação da migração e a publicação foram autorizadas pelo responsável do portal.
 
 ## Diagnóstico
 - /crm carregava oportunidades e tarefas sem empresa; /comercial/[empresa] validava uma permissão e abria Dashboard sem passar a empresa.
@@ -10,23 +10,26 @@ Base: main 018403f, isolada em codex/crm-empresa-segregacao. Auditoria somente l
 - O catálogo ERP é definido em src/erp/modulos/portal.ts. Não foi encontrada tabela erp.empresas no catálogo consultado.
 
 ## Matriz de correspondência
-Nenhuma linha abaixo foi homologada. A migration semeia apenas os sete slugs e nomes, com empresa_id NULL; não preenche candidatos nem cria empresas comerciais.
+O responsável confirmou que Grupo Capuzzo significa duas empresas operacionais para os produtos comerciais: Capuzzo Assessoria e Capuzzo Cred. BPO Financeiro pertence à Terceiriza Fácil. Prestação de Serviço permanece no holding e sem mapeamento.
 
-| ERP / slug | Identificador comercial validado | Evidência / pendência |
+| ERP / slug | Catálogo comercial | Situação |
 | --- | --- | --- |
-| Capuzzo Assessoria & Consultoria / assessoria | nenhum | Não equiparar a Grupo Capuzzo |
-| Capuzzo Cred / cred | nenhum | Cadastro comercial correspondente não confirmado |
-| Ether Nexus / ethernexus | nenhum | Existe candidato eedb1f91-0f95-4072-a80c-ff216f97e8de; nome igual não prova correspondência |
-| Grão / grao | nenhum | Cadastro comercial correspondente não confirmado |
-| Hortstufas / hortstufas | nenhum | Cadastro comercial correspondente não confirmado |
-| Terceiriza Fácil / terceiriza | nenhum | Cadastro comercial correspondente não confirmado |
-| World Gym / worldgym | nenhum | Existe “Word Gym”, 05cf491e-d9ad-4dd5-93da-6a3ffef74241; divergência a validar |
+| Capuzzo Assessoria & Consultoria / assessoria | CAPUZZO_ASSESSORIA | Confirmado |
+| Capuzzo Cred / cred | CAPUZZO_CRED | Confirmado |
+| Ether Nexus / ethernexus | ETHER_NEXUS | Nome e código coincidem |
+| Grão / grao | GRAO | Criado no catálogo com o nome da empresa do Portal; sem produto atribuído |
+| Hortstufas / hortstufas | HORTSTUFAS | Criado no catálogo com o nome da empresa do Portal; sem produto atribuído |
+| Terceiriza Fácil / terceiriza | TERCEIRIZA_FACIL | Confirmado |
+| World Gym / worldgym | WORD_GYM | Correspondência apoiada pelo produto ACOES_WORD_GYM |
 
-Grupo Capuzzo permanece com o UUID 40ca9f00-a17c-4605-9323-a15974c52817. Ele não representa as sete empresas nem recebe alias para assessoria. Na auditoria, os produtos estavam distribuídos em Grupo Capuzzo (13), Ether Nexus (1), Word Gym (1). Não havia oportunidade com produto_id NULL; isso não valida a atribuição empresarial.
+Os 12 produtos classificados serão associados à empresa confirmada: 10 a Capuzzo Assessoria, Consórcio a Capuzzo Cred e BPO Financeiro a Terceiriza Fácil. Prestação de Serviço (2 vínculos) permanece em Grupo Capuzzo, sem `company_map`, para aparecer como pendência no CRM Geral e sem permitir gravação. Grupo Capuzzo não recebe alias para nenhuma das duas empresas.
+
+Conferência do banco em 01/12/2026: Capuzzo Assessoria 572 vínculos, 4 leads e 1 oportunidade; Capuzzo Cred 139 vínculos, 111 leads, 1 oportunidade e 1 tarefa; Terceiriza Fácil 5 vínculos; Prestação de Serviço pendente 2 vínculos. A contagem atual do banco difere em três vínculos do relatório enviado anteriormente (Agronegócio +1, Construção Civil +1, Saúde Prime +1); a migração não altera os vínculos.
 
 ## Implementação
 - Workspace reutiliza Dashboard, CrmPage, ClientsPage, ProductsPage e LeadsPage. Interações têm lista própria. Responsáveis e tarefas continuam no pipeline existente.
 - O scope chega explicitamente aos serviços; troca de empresa remonta o workspace e limpa o estado anterior. O menu da empresa permanece no escopo e identifica seu nome.
+- O atalho Comercial / CRM passa a existir nas sete empresas fixas do Portal, mas só aparece quando o cadastro CRM, a leitura comercial e os acessos ERP da pessoa coincidem. A tela de Administração deixa de conceder leitura ampla em todas as empresas ao marcar CRM Geral.
 - API /api/crm/[escopo] valida sessão e contexto no servidor; operações são revalidadas no banco. Respostas privadas usam no-store. O proxy nega links diretos antes do streaming, com HTTP 403.
 - As funções originais são copiadas para namespace privado, com EXECUTE revogado dos papéis web. Os contratos originais são substituídos mantendo os mesmos OIDs, para proteger também as views/RPCs preexistentes. As cópias preservam mascaramento, validações e auditoria.
 - Políticas RESTRICTIVE acrescentam segregação a leads, produtos, vínculos e clientes, em composição com o RLS existente.
@@ -36,25 +39,22 @@ Grupo Capuzzo permanece com o UUID 40ca9f00-a17c-4605-9323-a15974c52817. Ele nã
 - produto_id → produtos.empresa_id é a evidência operacional atual. A ausência de produto, vínculo não homologado ou código ambíguo não gera atribuição. Itens/empresas arbitrários no payload são rejeitados. Vendas futuras multiproduto precisam de contrato explícito, incluindo validação de todos os itens, antes da ativação.
 - Gravações exigem pode_gravar; não transformam a antiga permissão de leitura em escrita. O contrato de formalização continua obrigatório para fechamento.
 
-## SQL proposto e rollback
-Arquivo gerado pela CLI: supabase/migrations/20261118125652_crm_company_scope.sql.
+## SQL e rollback
+Arquivo de migração: supabase/migrations/20261118125652_crm_company_scope.sql.
 Rollback: tools/crm-scope/rollback.review.sql.
-Aplicação e rollback foram ensaiados exclusivamente em PostgreSQL WASM em memória. A migration não cria nem copia clientes/oportunidades, não altera grants existentes de usuários e não modifica cálculos financeiros/jurídicos. Ela acrescenta estruturas privadas, guards, políticas, índices e RPCs. A substituição dos contratos de segurança é parte sensível da revisão.
+O ensaio PostgreSQL em memória executa a matriz de dados: cria apenas empresas ausentes, move os 12 produtos aprovados, deixa Prestação de Serviço pendente e adiciona somente permissões de leitura às contas CRM ativas com vínculo ERP. O rollback ensaiado restaura a empresa original dos produtos, remove apenas permissões e registros de catálogo criados pela migração e restaura as funções.
 
-Antes de aplicar: capturar definições/ACLs atuais, conferir se as assinaturas continuam iguais e revisar o SQL com a equipe. Fazer rehearsal numa cópia descartável da estrutura real; validar planos de consulta e advisors. Exportar company_map e o snapshot privado antes de executar o rollback. Reverter aplicação e banco de forma coordenada; o frontend novo depende dos novos RPCs.
+A migração não cria nem copia clientes/oportunidades e não altera permissões de gravação existentes. Ela acrescenta estruturas privadas, proteções, políticas, índices e RPCs. As funções de leitura existentes são preservadas nos mesmos OIDs para manter as views, e o frontend novo depende dos RPCs novos. As rotinas financeiras e jurídicas não são reescritas pelo código da aplicação; as validações ampliadas antes da publicação incluem os testes existentes de Financeiro e Jurídico.
 
 ## Comparação dos PRs antigos
 PR #4 (codex/commercial-delivery) e #5 (release/portal-v1) foram comparados contra main; nenhum merge, cherry-pick ou cópia foi feito. A comparação completa de #4 contra a main atual contém diferenças em 277 arquivos; a de #5, em 296, incluindo remoção de implementações ERP/Jurídico/Orçamentos atuais. Os arquivos da jornada comercial usados nesta entrega já estavam na main. As branches antigas não são base adequada para esta separação.
 
-## Pendências antes de publicar
-1. Homologar as sete correspondências por evidência empresarial e definir o destino correto dos produtos ainda em Grupo Capuzzo. Não resolver apenas por nomes.
-2. Revisar a interseção dos direitos ERP/Portal/CRM. Usuário sem um dos cadastros ativos permanece bloqueado; concessões de escrita precisam ser expressas. Não houve alteração de usuários reais nesta entrega.
-3. Homologar migration/rollback sobre estrutura real descartável e revisar todas as assinaturas/caminhos RPC. Os testes em memória usam funções legadas representativas, não reproduzem integralmente as rotinas reais de produção.
-4. Executar teste de navegador com Supabase Auth local real para login, administração, recuperação, troca de empresa e negação de links. Os testes HTTP desta entrega usam o código real com serviços simulados; não substituem essa homologação.
-5. Validar carga representativa e EXPLAIN. A resposta é paginada em lotes de 200 e o frontend percorre todos os lotes; a camada de compatibilidade ainda agrega os resultados seguros antes do corte por página. Para volumes altos, substituir por consulta com filtro/keyset aplicado antes da materialização.
-6. Pendências de qualidade sem chave empresarial ficam explicitamente indisponíveis nos escopos restritos; não são apresentadas como zero. Chat e saldo agregado antigos sem vínculo de negócio permanecem reservados ao administrador irrestrito, até existir classificação segura dessas projeções.
-7. Homologar indicador de qualidade e históricos pendentes, validação visual/responsiva e operações de responsáveis conforme papéis reais.
-8. Não fazer deploy nem executar migration na Hostinger/Supabase de produção antes da aprovação.
+## Validações e próximos testes no portal
+1. A migração do Supabase ativo e a publicação foram autorizadas em 01/12/2026; a sequência em andamento é validar, aplicar, publicar e conferir as telas reais.
+2. O CRM depende da coincidência entre Auth, cadastro CRM ativo, perfil de segurança, empresa e permissão `portal_acesso`. Usuário só recebe leitura nas empresas em que tem vínculo ERP. `pode_gravar` não é elevado.
+3. Testar no portal com a conta CRM: CRM Geral, troca entre Assessoria/Cred/Terceiriza, negação de acesso direto sem vínculo e Prestação de Serviço visível como pendência sem gravação.
+4. A resposta é paginada em lotes de 200 e o frontend percorre todos os lotes. A camada de compatibilidade ainda agrega os resultados seguros antes do corte por página; para volumes altos, substituir por consulta filtrada/keyset antes da materialização.
+5. Chat e saldos agregados antigos sem vínculo empresarial seguem reservados ao administrador com acesso CRM Geral até existir classificação segura.
 
 ## Reprodução
 npm ci --ignore-scripts
