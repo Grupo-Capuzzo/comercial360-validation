@@ -76,7 +76,7 @@ export function CrmWorkspace({
   const company = EMPRESAS.find((item) => item.slug === context.scope);
 
   return (
-    <CrmScopeContextProvider value={context.scope}>
+    <CrmScopeContextProvider value={{ scope: context.scope, can_write: context.can_write, can_delete: context.can_delete }}>
       <div className="space-y-6">
         <header
           className="rounded-2xl border bg-white p-5 sm:p-6"
