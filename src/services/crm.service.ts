@@ -48,7 +48,9 @@ async function callCrmRpc(
     | "crm_mover_oportunidade"
     | "crm_atualizar_oportunidade"
     | "crm_criar_tarefa"
-    | "crm_concluir_tarefa",
+    | "crm_concluir_tarefa"
+    | "crm_excluir_oportunidade"
+    | "crm_excluir_tarefa",
   payload: Json,
   scope = "geral",
 ): Promise<{
@@ -190,4 +192,12 @@ export async function completeCrmTask(
     tarefaId: result.id,
     error: result.error,
   };
+}
+
+export async function deleteCrmTask(tarefaId: string, scope = "geral") {
+  return scopedMutation(scope, "crm_excluir_tarefa", { tarefa_id: tarefaId });
+}
+
+export async function deleteOpportunity(oportunidadeId: string, scope = "geral") {
+  return scopedMutation(scope, "crm_excluir_oportunidade", { oportunidade_id: oportunidadeId });
 }

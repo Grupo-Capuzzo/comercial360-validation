@@ -1,10 +1,11 @@
 ﻿"use client";
-import { useCrmScope } from "@/components/crm/scope-context";
+import { useCrmPermissions, useCrmScope } from "@/components/crm/scope-context";
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
 
 import {
   createLead as createLeadScoped,
+  deleteLead as deleteLeadScoped,
   loadLeads as loadLeadsScoped,
   sendLeadToCrm as sendLeadToCrmScoped,
   updateLeadStatus as updateLeadStatusScoped,
@@ -59,6 +60,7 @@ function getCrmOpportunityId(
 
 export function LeadsPage() {
   const scope = useCrmScope();
+  const { can_write, can_delete } = useCrmPermissions();
   const createLead = (input: Parameters<typeof createLeadScoped>[0]) => createLeadScoped(input, scope);
   const updateLeadStatus = (id: string, status: string) => updateLeadStatusScoped(id, status, scope);
   const sendLeadToCrm = (input: Parameters<typeof sendLeadToCrmScoped>[0]) => sendLeadToCrmScoped(input, scope);
@@ -80,6 +82,9 @@ export function LeadsPage() {
     useState<string | null>(null);
 
   const [sendingLeadId, setSendingLeadId] =
+    useState<string | null>(null);
+
+  const [deletingLeadId, setDeletingLeadId] =
     useState<string | null>(null);
 
   const [crmMessage, setCrmMessage] =
@@ -473,6 +478,30 @@ export function LeadsPage() {
     }
   }
 
+  async function handleDeleteLead(lead: LeadCentralRow) {
+    if (!can_delete || lead.status === "convertido" || getCrmOpportunityId(lead.detalhes) || deletingLeadId) return;
+    if (!window.confirm(`Excluir o lead "${lead.nome}"? Esta ação não pode ser desfeita.`)) return;
+
+    setDeletingLeadId(lead.lead_id);
+    setError(null);
+    setCrmMessage(null);
+    try {
+      const result = await deleteLeadScoped(lead.lead_id, scope);
+      if (!result.ok) {
+        setError(result.error === "crm_record_has_history"
+          ? "Este lead já está convertido ou vinculado a uma oportunidade e foi preservado."
+          : result.error || "Não foi possível excluir o lead.");
+        return;
+      }
+      setCrmMessage(`Lead "${lead.nome}" excluído.`);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Não foi possível excluir o lead.");
+    } finally {
+      setDeletingLeadId(null);
+    }
+  }
+
   return (
     <div className="space-y-6">
       <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
@@ -494,7 +523,7 @@ export function LeadsPage() {
           </p>
         </div>
 
-        <button
+        {can_write ? <button
           className="rounded-xl bg-[var(--navy)] px-5 py-3 text-sm font-semibold text-white transition hover:opacity-90"
           onClick={() => {
             setShowForm(
@@ -508,7 +537,7 @@ export function LeadsPage() {
           {showForm
             ? "Fechar formulário"
             : "+ Novo lead"}
-        </button>
+        </button> : null}
       </section>
 
       {crmMessage ? (
@@ -529,7 +558,7 @@ export function LeadsPage() {
         </section>
       ) : null}
 
-      {showForm ? (
+      {showForm && can_write ? (
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="mb-5">
             <h2 className="text-lg font-semibold text-[var(--navy)]">
@@ -839,7 +868,7 @@ export function LeadsPage() {
                     <Th>Entrada</Th>
                     <Th>Status</Th>
                     <Th>Objetivo</Th>
-                    <Th>CRM</Th>
+                    <Th>CRM e ações</Th>
                   </tr>
                 </thead>
 
@@ -908,6 +937,7 @@ export function LeadsPage() {
                           <td className="px-5 py-4">
                             <select
                               className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 outline-none"
+                              disabled={!can_write}
                               onChange={(
                                 event,
                               ) =>
@@ -969,7 +999,7 @@ export function LeadsPage() {
                                   }
                                 </p>
                               </div>
-                            ) : (
+                            ) : can_write ? (
                               <button
                                 className="rounded-lg bg-[var(--navy)] px-3 py-2 text-xs font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
                                 disabled={
@@ -988,7 +1018,17 @@ export function LeadsPage() {
                                   ? "Enviando..."
                                   : "Enviar para CRM"}
                               </button>
-                            )}
+                            ) : <span className="text-xs text-slate-500">Fora do CRM</span>}
+                            {can_delete && !opportunityId && lead.status !== "convertido" ? (
+                              <button
+                                className="mt-2 block rounded-lg border border-rose-200 px-2.5 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                                disabled={Boolean(deletingLeadId)}
+                                onClick={() => void handleDeleteLead(lead)}
+                                type="button"
+                              >
+                                {deletingLeadId === lead.lead_id ? "Excluindo..." : "Excluir lead"}
+                              </button>
+                            ) : null}
                           </td>
                         </tr>
                       );

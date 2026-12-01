@@ -1,5 +1,5 @@
 "use client";
-import { useCrmScope } from "@/components/crm/scope-context";
+import { useCrmPermissions, useCrmScope } from "@/components/crm/scope-context";
 
 import {
   FormEvent,
@@ -12,6 +12,8 @@ import {
 import {
   completeCrmTask as completeCrmTaskScoped,
   createCrmTask as createCrmTaskScoped,
+  deleteCrmTask as deleteCrmTaskScoped,
+  deleteOpportunity as deleteOpportunityScoped,
   loadCrm as loadCrmScoped,
   moveOpportunity as moveOpportunityScoped,
   updateOpportunity as updateOpportunityScoped,
@@ -68,6 +70,7 @@ function toDateTimeLocal(value: string | null | undefined) {
 
 export function CrmPage() {
   const scope = useCrmScope();
+  const { can_write, can_delete } = useCrmPermissions();
   const moveOpportunity = (input: Parameters<typeof moveOpportunityScoped>[0]) => moveOpportunityScoped(input, scope);
   const updateOpportunity = (input: Parameters<typeof updateOpportunityScoped>[0]) => updateOpportunityScoped(input, scope);
   const createCrmTask = (input: Parameters<typeof createCrmTaskScoped>[0]) => createCrmTaskScoped(input, scope);
@@ -93,6 +96,12 @@ export function CrmPage() {
     useState<string | null>(null);
 
   const [completingTaskId, setCompletingTaskId] =
+    useState<string | null>(null);
+
+  const [deletingTaskId, setDeletingTaskId] =
+    useState<string | null>(null);
+
+  const [deletingOpportunityId, setDeletingOpportunityId] =
     useState<string | null>(null);
 
   const [query, setQuery] = useState("");
@@ -606,6 +615,55 @@ export function CrmPage() {
     }
   }
 
+  async function handleDeleteTask(task: CrmTaskRow) {
+    const completed = task.status === "concluida" || task.status === "concluído";
+    if (!can_delete || completed || deletingTaskId) return;
+    if (!window.confirm(`Excluir a tarefa "${task.titulo}"? Esta ação não pode ser desfeita.`)) return;
+
+    setDeletingTaskId(task.tarefa_id);
+    setError(null);
+    setMessage(null);
+    try {
+      const result = await deleteCrmTaskScoped(task.tarefa_id, scope);
+      if (!result.ok) {
+        setError(result.error === "crm_record_has_history"
+          ? "Esta tarefa já faz parte do histórico e não pode ser excluída."
+          : result.error || "Não foi possível excluir a tarefa.");
+        return;
+      }
+      setMessage(`Tarefa "${task.titulo}" excluída.`);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Não foi possível excluir a tarefa.");
+    } finally {
+      setDeletingTaskId(null);
+    }
+  }
+
+  async function handleDeleteOpportunity(opportunity: CrmOpportunityRow) {
+    if (!can_delete || opportunity.classificacao === "pendente" || deletingOpportunityId) return;
+    if (!window.confirm(`Excluir a oportunidade "${opportunity.titulo}"? Só é possível excluir registros sem histórico vinculado.`)) return;
+
+    setDeletingOpportunityId(opportunity.oportunidade_id);
+    setError(null);
+    setMessage(null);
+    try {
+      const result = await deleteOpportunityScoped(opportunity.oportunidade_id, scope);
+      if (!result.ok) {
+        setError(result.error === "crm_record_has_history"
+          ? "Esta oportunidade tem tarefas, notas, interações ou conversões vinculadas e foi preservada."
+          : result.error || "Não foi possível excluir a oportunidade.");
+        return;
+      }
+      setMessage(`Oportunidade "${opportunity.titulo}" excluída.`);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Não foi possível excluir a oportunidade.");
+    } finally {
+      setDeletingOpportunityId(null);
+    }
+  }
+
   return (
     <div className="space-y-6">
       {opportunities.some(row => row.classificacao === "pendente") && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm">Há negócios pendentes de classificação. Eles permanecem no histórico do CRM Geral e não podem ser operados até a validação da empresa.</p>}
@@ -834,6 +892,8 @@ export function CrmPage() {
                             opportunity,
                           ) => (
                             <OpportunityCard
+                              canDelete={can_delete && opportunity.classificacao !== "pendente"}
+                              canWrite={can_write && opportunity.classificacao !== "pendente"}
                               creatingTask={
                                 creatingTaskOpportunityId ===
                                 opportunity.oportunidade_id
@@ -843,6 +903,7 @@ export function CrmPage() {
                                   savingOpportunityId ||
                                   creatingTaskOpportunityId,
                               )}
+                              deleting={deletingOpportunityId === opportunity.oportunidade_id}
                               key={
                                 opportunity.oportunidade_id
                               }
@@ -853,6 +914,7 @@ export function CrmPage() {
                               onCreateTask={
                                 handleCreateTask
                               }
+                              onDelete={handleDeleteOpportunity}
                               onMove={
                                 handleMoveOpportunity
                               }
@@ -967,7 +1029,7 @@ export function CrmPage() {
                         <span className="inline-flex rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
                           Concluída
                         </span>
-                      ) : (
+                      ) : can_write ? (
                         <button
                           className="rounded-lg bg-[var(--navy)] px-3 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
                           disabled={Boolean(
@@ -985,7 +1047,17 @@ export function CrmPage() {
                             ? "Concluindo..."
                             : "Concluir tarefa"}
                         </button>
-                      )}
+                      ) : <span className="text-xs text-slate-500">Pendente</span>}
+                      {can_delete && !completed ? (
+                        <button
+                          className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                          disabled={Boolean(deletingTaskId)}
+                          onClick={() => void handleDeleteTask(task)}
+                          type="button"
+                        >
+                          {deletingTaskId === task.tarefa_id ? "Excluindo..." : "Excluir tarefa"}
+                        </button>
+                      ) : null}
                     </div>
                   </div>
                 );
@@ -1024,16 +1096,23 @@ function OpportunityCard({
   moving,
   saving,
   creatingTask,
+  canWrite,
+  canDelete,
+  deleting,
   disabled,
   onMove,
   onUpdate,
   onCreateTask,
+  onDelete,
 }: {
   opportunity: CrmOpportunityRow;
   pipeline: CrmPipelineRow[];
   moving: boolean;
   saving: boolean;
   creatingTask: boolean;
+  canWrite: boolean;
+  canDelete: boolean;
+  deleting: boolean;
   disabled: boolean;
   onMove: (
     opportunity: CrmOpportunityRow,
@@ -1047,6 +1126,7 @@ function OpportunityCard({
     opportunity: CrmOpportunityRow,
     event: FormEvent<HTMLFormElement>,
   ) => Promise<void>;
+  onDelete: (opportunity: CrmOpportunityRow) => Promise<void>;
 }) {
   const [editing, setEditing] =
     useState(false);
@@ -1096,7 +1176,7 @@ function OpportunityCard({
 
         <select
           className="mt-2 h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-700 outline-none disabled:opacity-50"
-          disabled={disabled}
+          disabled={disabled || !canWrite}
           onChange={(event) =>
             void onMove(
               opportunity,
@@ -1187,7 +1267,7 @@ function OpportunityCard({
       ) : null}
 
       <div className="mt-4 grid grid-cols-2 gap-2 border-t border-slate-100 pt-3">
-        <button
+        {canWrite ? <button
           className="rounded-lg border border-slate-200 px-2 py-2 text-[11px] font-semibold text-slate-600 hover:bg-slate-50"
           onClick={() =>
             setEditing(
@@ -1199,9 +1279,9 @@ function OpportunityCard({
           {editing
             ? "Fechar edição"
             : "Editar operação"}
-        </button>
+        </button> : null}
 
-        <button
+        {canWrite ? <button
           className="rounded-lg bg-[var(--gold)] px-2 py-2 text-[11px] font-bold text-[var(--navy)]"
           onClick={() =>
             setTaskForm(
@@ -1213,10 +1293,20 @@ function OpportunityCard({
           {taskForm
             ? "Fechar tarefa"
             : "+ Tarefa"}
-        </button>
+        </button> : null}
+        {canDelete ? (
+          <button
+            className="rounded-lg border border-rose-200 px-2 py-2 text-[11px] font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+            disabled={deleting || disabled}
+            onClick={() => void onDelete(opportunity)}
+            type="button"
+          >
+            {deleting ? "Excluindo..." : "Excluir oportunidade"}
+          </button>
+        ) : null}
       </div>
 
-      {editing ? (
+      {editing && canWrite ? (
         <form
           className="mt-3 space-y-3 rounded-xl bg-slate-50 p-3"
           onSubmit={(event) => {
@@ -1277,7 +1367,7 @@ function OpportunityCard({
         </form>
       ) : null}
 
-      {taskForm ? (
+      {taskForm && canWrite ? (
         <form
           className="mt-3 space-y-3 rounded-xl border border-amber-100 bg-amber-50/60 p-3"
           onSubmit={(event) =>

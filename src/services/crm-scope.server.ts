@@ -4,7 +4,10 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { PortalError } from "@/services/portal.service";
 import { validScope, type CrmScopeContext } from "@/lib/crm/scope";
 
-export function crmDatabaseError(error: { code?: string } | null): never {
+export function crmDatabaseError(error: { code?: string; message?: string } | null): never {
+  if (error?.message?.includes("crm_record_has_history")) {
+    throw new PortalError(409, "crm_record_has_history");
+  }
   throw new PortalError(error?.code === "42501" ? 403 : 503,
     error?.code === "42501" ? "crm_scope_forbidden" : "crm_scope_unavailable");
 }

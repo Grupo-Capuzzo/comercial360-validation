@@ -13,6 +13,9 @@ export async function createLead(input: {
 export async function updateLeadStatus(leadId: string, status: string, scope = "geral") {
   return scopedMutation(scope, "lead_status", { lead_id: leadId, status });
 }
+export async function deleteLead(leadId: string, scope = "geral") {
+  return scopedMutation(scope, "lead_delete", { lead_id: leadId });
+}
 export async function sendLeadToCrm(leadId: string, scope = "geral"): Promise<{ ok: boolean; oportunidadeId: string | null; error: string | null }> {
   const result = await scopedMutation(scope, "lead_criar_oportunidade", { lead_id: leadId });
   return { ok: result.ok, oportunidadeId: result.id, error: result.error };
