@@ -611,7 +611,7 @@ export function CrmPage() {
       {opportunities.some(row => row.classificacao === "pendente") && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm">Há negócios pendentes de classificação. Eles permanecem no histórico do CRM Geral e não podem ser operados até a validação da empresa.</p>}
       <section>
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--gold)]">
-          Comercial 360
+          Portal Grupo Capuzzo
         </p>
 
         <h1 className="mt-2 font-serif text-3xl font-semibold text-[var(--navy)] sm:text-4xl">
@@ -1360,7 +1360,7 @@ function OpportunityCard({
 
           <p className="text-[10px] leading-4 text-slate-500">
             Responsável padrão: usuário
-            autenticado no Comercial 360.
+            autenticado no portal.
           </p>
 
           <button

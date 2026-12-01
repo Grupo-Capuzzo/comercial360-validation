@@ -98,7 +98,7 @@ export function Dashboard() {
         ? `${formatter.format(
             data.executive.clientes_ativos,
           )} ativos na consolidação`
-        : "Identidade global no Comercial 360",
+        : "Identidade compartilhada no portal",
       icon: "clients" as const,
       tone: "navy" as const,
     },
@@ -157,7 +157,7 @@ export function Dashboard() {
           </div>
 
           <h1 className="font-serif text-3xl font-semibold tracking-[-0.025em] text-slate-950 sm:text-[34px]">
-            Dashboard Comercial 360
+            Visão comercial
           </h1>
 
           <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">
@@ -276,7 +276,7 @@ export function Dashboard() {
                 ],
                 [
                   "Visão consolidada",
-                  "Comercial 360",
+                  "CRM Geral",
                 ],
               ].map(([label, source]) => (
                 <div
