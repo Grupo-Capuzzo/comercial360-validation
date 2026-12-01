@@ -5,7 +5,7 @@ import {
   Markup, PyDate, abort, beforeRequest, contextProcessor, errorHandler, flash, g, get, q, q1, redirect,
   render_template, request, route, run, session, url_for, montarPublico, post, sendFile,
 } from "../core/flask";
-import { definirUsuarioAuth, emailLogado, entrar, sair, senhaConfere } from "../core/auth";
+import { definirUsuarioAuth, emailLogado, entrar, sair, senhaConfere, supabaseDaRequisicao } from "../core/auth";
 import { ICONES_PORTAL } from "../dados/icones";
 import { limparMemo, memo } from "../core/memo";
 import { temAcessoJuridico, emVisaoJuridica, rotaDaVisaoJuridica } from "./juridico/acesso";
@@ -58,9 +58,12 @@ export const EMPRESAS: any[] = [
     modulos: [],
   },
 ];
-// Módulo Finanças nas empresas que o utilizam.
+// O CRM por filial existe nas empresas mapeadas na migração de escopo.
+const CRM_EMPRESAS = new Set(["assessoria", "cred", "ethernexus", "grao", "hortstufas", "terceiriza", "worldgym"]);
 for (const e of EMPRESAS) {
-  e.modulos.push({ id: "comercial", nome: "Comercial / CRM", icone: "handshake", desc: "Clientes, oportunidades e funil de vendas da empresa.", destino: `/comercial/${e.slug}` });
+  if (CRM_EMPRESAS.has(e.slug)) {
+    e.modulos.push({ id: "comercial", nome: "Comercial / CRM", icone: "handshake", desc: "Clientes, oportunidades e funil de vendas da empresa.", destino: `/comercial/${e.slug}`, status: "ativo" });
+  }
   if (["assessoria", "cred", "ethernexus", "terceiriza", "hortstufas", "worldgym", "grao"].includes(e.slug)) {
     e.modulos.push({ id: "financas", nome: "Finanças", icone: "payments", desc: "Contas a pagar e receber, extrato, conciliação, fluxo de caixa e DRE.", destino: `/financas/${e.slug}/` });
   }
@@ -230,28 +233,24 @@ export async function pode_ver_modulo(user: any, slug: string, modulo: string) {
   const lib = await modulos_liberados(user, slug);
   return lib === null || lib.has(modulo);
 }
-/** Empresas onde a pessoa tem acesso CRM ativo e leitura comercial concedida no banco. */
-async function empresas_comerciais_liberadas(user: any): Promise<Set<string>> {
-  if (!user?.email) return new Set();
-  return memo(`portal:crm-emp:${user.id}`, TTL, async () => {
-    try {
-      const rows = await q(`SELECT m.slug
-        FROM crm_scope_private.company_map m
-        JOIN portal_acesso.permissoes p ON p.empresa_id = m.empresa_id AND p.modulo = 'comercial' AND p.pode_ler
-        JOIN auth.users a ON a.id = p.usuario_id AND lower(a.email) = lower(?) AND a.email_confirmed_at IS NOT NULL
-        JOIN comercial_360.crm_usuarios cu ON cu.auth_user_id = a.id AND cu.ativo
-        JOIN seguranca_comercial.usuarios sc ON sc.auth_user_id = a.id AND sc.ativo AND sc.perfil <> 'pendente' AND sc.pode_ver_dados_pessoais
-        JOIN portal_usuarios u ON u.id = ? AND u.ativo = 1 AND lower(u.email) = lower(a.email)
-        WHERE m.validated_at IS NOT NULL`, [user.email, user.id]);
-      return new Set(rows.map((r: any) => r.slug as string));
-    } catch { return new Set(); }
-  });
+/** A mesma autorização do CRM valida o módulo, sem consultar diretamente auth.users pelo ERP. */
+async function empresa_comercial_liberada(user: any, slug: string): Promise<boolean> {
+  if (!user || !CRM_EMPRESAS.has(slug)) return false;
+  try {
+    const { data, error } = await supabaseDaRequisicao()
+      .schema("api_comercial")
+      .rpc("crm_escopo_contexto", { p_escopo: slug });
+    return !error && data?.scope === slug && data?.mapped === true;
+  } catch { return false; }
 }
 async function modulos_visiveis(user: any, e: any) {
   const lib = await modulos_liberados(user, e.slug);
-  const crmEmpresas = await empresas_comerciais_liberadas(user);
-  const modulos = emVisaoJuridica(user) ? [] : modulos_da_empresa(e).filter((m: any) =>
-    (lib === null || lib.has(m.id)) && (m.id !== "comercial" || crmEmpresas.has(e.slug)));
+  const visaoJuridica = emVisaoJuridica(user);
+  const crmLiberado = !visaoJuridica && (lib === null || lib.has("comercial"))
+    ? await empresa_comercial_liberada(user, e.slug)
+    : false;
+  const modulos = visaoJuridica ? [] : modulos_da_empresa(e).filter((m: any) =>
+    (lib === null || lib.has(m.id)) && (m.id !== "comercial" || (m.status === "ativo" && crmLiberado)));
   if (temAcessoJuridico(user)) modulos.push({ id: "juridico", nome: "Jurídico", icone: "account_balance", desc: "Casos, movimentações e prazos jurídicos da empresa.", status: "ativo", destino: `/juridico/empresa/${e.slug}` });
   return modulos;
 }
