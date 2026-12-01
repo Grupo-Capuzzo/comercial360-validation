@@ -70,6 +70,9 @@ export function CrmWorkspace({
   context: CrmScopeContext;
 }) {
   const [tab, setTab] = useState<string>("pipeline");
+  const [visitedTabs, setVisitedTabs] = useState<Set<string>>(
+    () => new Set(["pipeline"]),
+  );
   const company = EMPRESAS.find((item) => item.slug === context.scope);
 
   return (
@@ -121,7 +124,12 @@ export function CrmWorkspace({
                       : "border-slate-200 bg-white text-slate-600 hover:border-[var(--gold)]")
                   }
                   key={id}
-                  onClick={() => setTab(id)}
+                  onClick={() => {
+                    setTab(id);
+                    setVisitedTabs((current) =>
+                      current.has(id) ? current : new Set(current).add(id),
+                    );
+                  }}
                   type="button"
                 >
                   {label}
@@ -129,20 +137,25 @@ export function CrmWorkspace({
               ))}
             </nav>
 
-            <div key={context.scope + tab}>
-              {tab === "pipeline" ? (
-                <CrmPage />
-              ) : tab === "dashboard" ? (
-                <Dashboard />
-              ) : tab === "clients" ? (
-                <ClientsPage />
-              ) : tab === "products" ? (
-                <ProductsPage />
-              ) : tab === "leads" ? (
-                <LeadsPage />
-              ) : (
-                <Interactions scope={context.scope} />
-              )}
+            <div key={context.scope}>
+              {visitedTabs.has("pipeline") ? (
+                <div hidden={tab !== "pipeline"}><CrmPage /></div>
+              ) : null}
+              {visitedTabs.has("dashboard") ? (
+                <div hidden={tab !== "dashboard"}><Dashboard /></div>
+              ) : null}
+              {visitedTabs.has("clients") ? (
+                <div hidden={tab !== "clients"}><ClientsPage /></div>
+              ) : null}
+              {visitedTabs.has("products") ? (
+                <div hidden={tab !== "products"}><ProductsPage /></div>
+              ) : null}
+              {visitedTabs.has("leads") ? (
+                <div hidden={tab !== "leads"}><LeadsPage /></div>
+              ) : null}
+              {visitedTabs.has("interactions") ? (
+                <div hidden={tab !== "interactions"}><Interactions scope={context.scope} /></div>
+              ) : null}
             </div>
           </>
         )}

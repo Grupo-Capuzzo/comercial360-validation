@@ -80,6 +80,7 @@ export function ClientsPage() {
   const [statusFilter, setStatusFilter] = useState("todos");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -107,7 +108,7 @@ export function ClientsPage() {
     return () => {
       active = false;
     };
-  }, [scope]);
+  }, [scope, retryCount]);
 
   const statuses = useMemo(() => {
     return Array.from(
@@ -177,8 +178,20 @@ export function ClientsPage() {
             </p>
           </div>
 
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-xs font-semibold text-emerald-700">
-            Dados sincronizados com Supabase
+          <div
+            className={
+              "rounded-xl border px-4 py-2 text-xs font-semibold " +
+              (error
+                ? "border-rose-200 bg-rose-50 text-rose-700"
+                : "border-emerald-200 bg-emerald-50 text-emerald-700")
+            }
+            role="status"
+          >
+            {loading
+              ? "Carregando dados…"
+              : error
+                ? "Falha ao sincronizar"
+                : "Dados sincronizados"}
           </div>
         </div>
       </section>
@@ -253,6 +266,14 @@ export function ClientsPage() {
               Não foi possível carregar os clientes.
             </p>
             <p className="mt-2 text-sm text-slate-500">{error}</p>
+            <button
+              className="mt-4 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-[var(--gold)]"
+              disabled={loading}
+              onClick={() => setRetryCount((value) => value + 1)}
+              type="button"
+            >
+              Tentar novamente
+            </button>
           </div>
         ) : filteredClients.length === 0 ? (
           <div className="p-10 text-center text-sm text-slate-500">
