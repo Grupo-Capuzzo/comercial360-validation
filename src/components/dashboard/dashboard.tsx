@@ -103,17 +103,6 @@ export function Dashboard() {
       tone: "navy" as const,
     },
 
-    {
-      label: "Vínculos ativos",
-      value: data?.executive.vinculos_ativos ?? null,
-      detail: data
-        ? `${formatter.format(
-            data.executive.vinculos_total,
-          )} vínculos no total (ativos e inativos)`
-        : "Relações comerciais consolidadas",
-      icon: "products" as const,
-      tone: "gold" as const,
-    },
 
     {
       label: "Investimentos",
@@ -175,7 +164,7 @@ export function Dashboard() {
 
       <section
         aria-label="Indicadores principais"
-        className="mt-7 grid gap-3 sm:grid-cols-2 xl:grid-cols-5"
+        className="mt-7 grid gap-3 sm:grid-cols-2 xl:grid-cols-4"
       >
         {cards.map((card) => (
           <MetricCard
