@@ -1,0 +1,115 @@
+export type ExecutiveAmount = number | null;
+
+export type CrmExecutiveStage = {
+  code: string;
+  name: string;
+  type: string;
+  order: number;
+  count: number;
+  value: ExecutiveAmount;
+};
+
+export type CrmExecutiveProduct = {
+  code: string;
+  name: string;
+  total: number;
+  open_count: number;
+  won_count: number;
+  lost_count: number;
+  open_value: ExecutiveAmount;
+  won_value: ExecutiveAmount;
+  lost_value: ExecutiveAmount;
+};
+
+export type CrmExecutiveLossReason = {
+  reason: string;
+  count: number;
+  value: ExecutiveAmount;
+};
+
+export type CrmExecutiveMonth = {
+  month: string;
+  created_count: number;
+  created_value: ExecutiveAmount;
+  won_count: number;
+  won_value: ExecutiveAmount;
+};
+
+export type ServopaProductMetric = {
+  name: string;
+  segment: string;
+  contracts: number;
+  active: number;
+  credit_sold: ExecutiveAmount;
+  credit_active: ExecutiveAmount;
+};
+
+export type ServopaMonthMetric = {
+  month: string;
+  contracts: number;
+  credit: ExecutiveAmount;
+};
+
+export type ServopaDelinquencyMetric = {
+  contracts: number;
+  clients: number;
+  overdue_value: ExecutiveAmount;
+  overdue_installments: number;
+  history_available: boolean;
+  history_reason?: string;
+};
+
+export type ServopaExecutiveMetric = {
+  available: boolean;
+  reason?: string;
+  total_records?: number;
+  sold_count?: number;
+  active_count?: number;
+  cancelled_count?: number;
+  reversed_count?: number;
+  sold_credit?: ExecutiveAmount;
+  active_credit?: ExecutiveAmount;
+  avg_sold_ticket?: ExecutiveAmount;
+  avg_active_ticket?: ExecutiveAmount;
+  avg_active_installment?: ExecutiveAmount;
+  contemplated_count?: number;
+  alienated_count?: number;
+  insured_count?: number;
+  active_insured_count?: number;
+  flex_count?: number;
+  last_sale?: string | null;
+  commission_available?: boolean;
+  commission_reason?: string;
+  offer_average_available?: boolean;
+  offer_average_reason?: string;
+  delinquency?: ServopaDelinquencyMetric;
+  products?: ServopaProductMetric[];
+  months?: ServopaMonthMetric[];
+};
+
+export type CrmExecutiveBranch = {
+  scope: string;
+  name: string;
+  total: number;
+  open_count: number;
+  won_count: number;
+  lost_count: number;
+  proposal_count: number;
+  open_value: ExecutiveAmount;
+  won_value: ExecutiveAmount;
+  lost_value: ExecutiveAmount;
+  win_rate: number | null;
+  stages: CrmExecutiveStage[];
+  products: CrmExecutiveProduct[];
+  loss_reasons: CrmExecutiveLossReason[];
+  months: CrmExecutiveMonth[];
+  servopa: ServopaExecutiveMetric | null;
+};
+
+export type CrmExecutiveDashboardData = {
+  scope: string;
+  can_view_values: boolean;
+  is_admin: boolean;
+  generated_at: string;
+  branches: CrmExecutiveBranch[];
+};

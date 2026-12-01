@@ -104,12 +104,12 @@ export function Dashboard() {
     },
 
     {
-      label: "Produtos / Serviços",
+      label: "Vínculos ativos",
       value: data?.executive.vinculos_ativos ?? null,
       detail: data
         ? `${formatter.format(
             data.executive.vinculos_total,
-          )} vínculos no histórico`
+          )} vínculos no total (ativos e inativos)`
         : "Relações comerciais consolidadas",
       icon: "products" as const,
       tone: "gold" as const,
@@ -224,7 +224,11 @@ export function Dashboard() {
 
       <div className="mt-5 grid gap-5 xl:grid-cols-[minmax(0,1.45fr)_minmax(330px,.8fr)]">
         <ProductOverview
-          products={data?.products ?? []}
+          products={data?.products.filter((item) =>
+            !/est[aá]gio|parceria/i.test(
+              `${item.produto_codigo} ${item.produto_nome} ${item.categoria_codigo} ${item.categoria_nome}`,
+            ),
+          ) ?? []}
         />
 
         <div className="space-y-5">
