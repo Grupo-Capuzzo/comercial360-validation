@@ -198,24 +198,12 @@ export function Dashboard() {
 
             <div>
               <p className="text-sm font-semibold text-amber-950">
-                Conexão configurada; leitura ainda não autorizada
+                Não foi possível carregar os dados comerciais
               </p>
 
               <p className="mt-1 max-w-3xl text-xs leading-5 text-amber-900/70">
-                A consulta a{" "}
-                <code className="rounded bg-amber-100 px-1 py-0.5">
-                  api_comercial.{result.error.source}
-                </code>{" "}
-                foi recusada. O schema precisa estar exposto na Data API
-                e a role aprovada precisa de USAGE, SELECT e policies RLS
-                compatíveis nas dependências.
-              </p>
-
-              <p className="mt-2 font-mono text-[10px] text-amber-900/55">
-                {result.error.code
-                  ? `${result.error.code} · `
-                  : ""}
-                {result.error.message}
+                A consulta não foi concluída. Tente novamente em instantes;
+                os dados e as permissões continuam protegidos.
               </p>
             </div>
           </div>

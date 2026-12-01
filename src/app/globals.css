@@ -372,6 +372,8 @@ input:focus-visible {
   --crm-surface: #181b21;
   --crm-muted: #9c978d;
   --crm-border: color-mix(in srgb, #e8e6e1 13%, transparent);
+  --gold-dark: #e8c771;
+  --gold-light: #f0d58e;
   color-scheme: dark;
 }
 
@@ -382,6 +384,7 @@ input:focus-visible {
 
 .crm-portal-shell[data-theme="dark"] [class~="bg-slate-50"],
 .crm-portal-shell[data-theme="dark"] [class*="bg-slate-50/"],
+.crm-portal-shell[data-theme="dark"] [class~="bg-slate-100"],
 .crm-portal-shell[data-theme="dark"] [class~="bg-slate-100/60"] {
   background-color: #20232a !important;
 }
@@ -403,6 +406,58 @@ input:focus-visible {
 .crm-portal-shell[data-theme="dark"] [class~="text-slate-500"],
 .crm-portal-shell[data-theme="dark"] [class~="text-slate-400"] {
   color: var(--crm-muted) !important;
+}
+
+.crm-portal-shell[data-theme="dark"] [class~="text-[var(--navy)]"] {
+  color: var(--ink) !important;
+}
+
+.crm-portal-shell[data-theme="dark"] [class*="bg-amber-50"] {
+  background-color: #2a2418 !important;
+}
+
+.crm-portal-shell[data-theme="dark"] [class*="bg-amber-100"] {
+  background-color: #382f1e !important;
+}
+
+.crm-portal-shell[data-theme="dark"] [class*="text-amber-950"],
+.crm-portal-shell[data-theme="dark"] [class*="text-amber-900"],
+.crm-portal-shell[data-theme="dark"] [class*="text-amber-800"],
+.crm-portal-shell[data-theme="dark"] [class*="text-amber-700"],
+.crm-portal-shell[data-theme="dark"] [class*="text-amber-600"] {
+  color: #f0d58e !important;
+}
+
+.crm-portal-shell[data-theme="dark"] [class*="border-amber-"] {
+  border-color: #725b32 !important;
+}
+
+.crm-portal-shell[data-theme="dark"] [class*="bg-emerald-50"] {
+  background-color: #142a25 !important;
+}
+
+.crm-portal-shell[data-theme="dark"] [class*="bg-emerald-100"] {
+  background-color: #1c3b33 !important;
+}
+
+.crm-portal-shell[data-theme="dark"] [class*="text-emerald-"] {
+  color: #76ddb8 !important;
+}
+
+.crm-portal-shell[data-theme="dark"] [class*="border-emerald-"] {
+  border-color: #245b49 !important;
+}
+
+.crm-portal-shell[data-theme="dark"] [class*="bg-rose-50"] {
+  background-color: #301d24 !important;
+}
+
+.crm-portal-shell[data-theme="dark"] [class*="text-rose-"] {
+  color: #f5a6b4 !important;
+}
+
+.crm-portal-shell[data-theme="dark"] [class*="border-rose-"] {
+  border-color: #75404b !important;
 }
 
 .crm-portal-shell[data-theme="dark"] input,
