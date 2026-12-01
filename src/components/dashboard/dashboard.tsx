@@ -103,17 +103,6 @@ export function Dashboard() {
       tone: "navy" as const,
     },
 
-    {
-      label: "Produtos / Serviços",
-      value: data?.executive.vinculos_ativos ?? null,
-      detail: data
-        ? `${formatter.format(
-            data.executive.vinculos_total,
-          )} vínculos no histórico`
-        : "Relações comerciais consolidadas",
-      icon: "products" as const,
-      tone: "gold" as const,
-    },
 
     {
       label: "Investimentos",
@@ -175,7 +164,7 @@ export function Dashboard() {
 
       <section
         aria-label="Indicadores principais"
-        className="mt-7 grid gap-3 sm:grid-cols-2 xl:grid-cols-5"
+        className="mt-7 grid gap-3 sm:grid-cols-2 xl:grid-cols-4"
       >
         {cards.map((card) => (
           <MetricCard
@@ -224,7 +213,11 @@ export function Dashboard() {
 
       <div className="mt-5 grid gap-5 xl:grid-cols-[minmax(0,1.45fr)_minmax(330px,.8fr)]">
         <ProductOverview
-          products={data?.products ?? []}
+          products={data?.products.filter((item) =>
+            !/est[aá]gio|parceria/i.test(
+              `${item.produto_codigo} ${item.produto_nome} ${item.categoria_codigo} ${item.categoria_nome}`,
+            ),
+          ) ?? []}
         />
 
         <div className="space-y-5">

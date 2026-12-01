@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { ClientsPage } from "@/components/clients/clients-page";
 import { CrmPage } from "@/components/crm/crm-page";
 import { CrmScopeContextProvider } from "@/components/crm/scope-context";
-import { Dashboard } from "@/components/dashboard/dashboard";
+import { CrmExecutiveDashboard } from "@/components/crm/crm-executive-dashboard";
 import { LeadsPage } from "@/components/leads/leads-page";
 import { ProductsPage } from "@/components/products/products-page";
 import { EMPRESAS } from "@/components/portal-grupo/portal-data";
@@ -69,9 +69,9 @@ export function CrmWorkspace({
 }: {
   context: CrmScopeContext;
 }) {
-  const [tab, setTab] = useState<string>("pipeline");
+  const [tab, setTab] = useState<string>("dashboard");
   const [visitedTabs, setVisitedTabs] = useState<Set<string>>(
-    () => new Set(["pipeline"]),
+    () => new Set(["dashboard"]),
   );
   const company = EMPRESAS.find((item) => item.slug === context.scope);
 
@@ -142,7 +142,7 @@ export function CrmWorkspace({
                 <div hidden={tab !== "pipeline"}><CrmPage /></div>
               ) : null}
               {visitedTabs.has("dashboard") ? (
-                <div hidden={tab !== "dashboard"}><Dashboard /></div>
+                <div hidden={tab !== "dashboard"}><CrmExecutiveDashboard context={context} /></div>
               ) : null}
               {visitedTabs.has("clients") ? (
                 <div hidden={tab !== "clients"}><ClientsPage /></div>

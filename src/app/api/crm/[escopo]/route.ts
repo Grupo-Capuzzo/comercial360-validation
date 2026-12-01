@@ -19,6 +19,11 @@ export async function GET(request: Request, { params }: Context) {
     const page = parsePage(url.searchParams.get("page"));
     const { db, context } = await requireCrmScope(escopo, { includeContext: false });
     if (context && !context.mapped) throw new PortalError(409, "company_mapping_pending");
+    if (kind === "executive") {
+      const result = await db.schema("api_comercial").rpc("crm_escopo_dashboard", { p_escopo: escopo });
+      if (result.error) crmDatabaseError(result.error);
+      return Response.json({ rows: [result.data], next: null }, { headers });
+    }
     const result = await db.schema("api_comercial").rpc("crm_escopo_consultar", { p_escopo: escopo, p_tipo: kind, p_pagina: page });
     if (result.error) crmDatabaseError(result.error);
     return Response.json(result.data, { headers });

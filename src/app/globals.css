@@ -1,6 +1,9 @@
 @import "tailwindcss";
 
 :root {
+  --font-montserrat: Montserrat;
+  --font-nunito: Nunito;
+  --font-poppins: Poppins;
   --navy: #0c1a31;
   --navy-soft: #12233f;
   --gold: #c29a45;
