@@ -112,13 +112,13 @@ export function CrmWorkspace({
           <>
             <nav
               aria-label="Áreas do CRM"
-              className="-mx-4 flex flex-nowrap gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0"
+              className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap"
             >
               {tabs.map(([id, label]) => (
                 <button
                   aria-pressed={tab === id}
                   className={
-                    "shrink-0 whitespace-nowrap rounded-xl border px-4 py-2 text-sm font-semibold transition " +
+                    "w-full rounded-xl border px-3 py-2 text-center text-sm font-semibold transition sm:w-auto sm:whitespace-nowrap sm:px-4 " +
                     (tab === id
                       ? "border-[var(--gold)] bg-[var(--navy)] text-white"
                       : "border-slate-200 bg-white text-slate-600 hover:border-[var(--gold)]")
