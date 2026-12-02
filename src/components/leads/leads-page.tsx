@@ -58,6 +58,48 @@ function getCrmOpportunityId(
     : null;
 }
 
+function isCazuNovemberLead(lead: LeadCentralRow) {
+  const enteredAt = Date.parse(lead.data_entrada);
+  return lead.origem === "Atendimento WhatsApp Cazu"
+    && lead.origem_tipo?.toLowerCase() === "hermes"
+    && lead.status === "novo"
+    && enteredAt >= Date.parse("2026-11-01T00:00:00-03:00")
+    && enteredAt < Date.parse("2026-12-01T00:00:00-03:00");
+}
+
+function qualificationSummary(lead: LeadCentralRow) {
+  const details = lead.detalhes && typeof lead.detalhes === "object" && !Array.isArray(lead.detalhes)
+    ? lead.detalhes as Record<string, Json>
+    : {};
+  let qualification: Record<string, Json> = {};
+  const rawQualification = details.qualificacao;
+  if (rawQualification && typeof rawQualification === "object" && !Array.isArray(rawQualification)) {
+    qualification = rawQualification as Record<string, Json>;
+  } else if (typeof rawQualification === "string") {
+    try {
+      const parsed: unknown = JSON.parse(rawQualification);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) qualification = parsed as Record<string, Json>;
+    } catch {
+      qualification = {};
+    }
+  }
+
+  const read = (...keys: string[]) => {
+    for (const key of keys) {
+      const value = details[key] ?? qualification[key];
+      if (typeof value === "string" && value.trim()) return value.trim();
+      if (typeof value === "number") return String(value);
+    }
+    return null;
+  };
+  const parts = [
+    ["Crédito", lead.faixa_valor || read("faixa_credito", "credito_desejado", "valor_credito")],
+    ["Parcela", lead.investimento_mensal || read("parcela", "valor_parcela", "parcela_desejada")],
+    ["Prazo", read("prazo", "tempo_contemplacao", "prazo_contemplacao")],
+  ].filter((item): item is [string, string] => Boolean(item[1]));
+  return parts.map(([label, value]) => `${label}: ${value}`).join(" · ");
+}
+
 export function LeadsPage() {
   const scope = useCrmScope();
   const { can_write, can_delete } = useCrmPermissions();
@@ -463,7 +505,9 @@ export function LeadsPage() {
       }
 
       setCrmMessage(
-        `${lead.nome} foi enviado ao CRM com sucesso.`,
+        isCazuNovemberLead(lead)
+          ? `${lead.nome} foi enviado ao CRM na etapa Remarketing.`
+          : `${lead.nome} foi enviado ao CRM com sucesso.`,
       );
 
       await refresh();
@@ -883,6 +927,8 @@ export function LeadsPage() {
                       const isSending =
                         sendingLeadId ===
                         lead.lead_id;
+                      const cazuNovember = isCazuNovemberLead(lead);
+                      const qualification = qualificationSummary(lead);
 
                       return (
                         <tr
@@ -977,15 +1023,17 @@ export function LeadsPage() {
                           </td>
 
                           <td className="max-w-[260px] px-5 py-4 text-sm text-slate-600">
-                            {lead.objetivo ||
-                              "Não informado"}
+                            <span>{lead.objetivo || "Não informado"}</span>
+                            {qualification ? (
+                              <span className="mt-1 block text-xs text-slate-400">{qualification}</span>
+                            ) : null}
                           </td>
 
                           <td className="whitespace-nowrap px-5 py-4">
                             {opportunityId ? (
                               <div>
                                 <span className="inline-flex rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-600/20">
-                                  No CRM
+                                  {cazuNovember ? "No CRM · Remarketing" : "No CRM"}
                                 </span>
 
                                 <p
@@ -1016,7 +1064,7 @@ export function LeadsPage() {
                               >
                                 {isSending
                                   ? "Enviando..."
-                                  : "Enviar para CRM"}
+                                  : cazuNovember ? "Enviar para Remarketing" : "Enviar para CRM"}
                               </button>
                             ) : <span className="text-xs text-slate-500">Fora do CRM</span>}
                             {can_delete && !opportunityId && lead.status !== "convertido" ? (

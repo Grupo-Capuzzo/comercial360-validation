@@ -3,7 +3,7 @@ import { useCrmScope } from "@/components/crm/scope-context";
 
 import { useEffect, useMemo, useState } from "react";
 
-import { loadClients as loadClientsScoped } from "@/services/clients.service";
+import { loadClientBirthdays, loadClientDetail, loadClients as loadClientsScoped, type ClientDetail } from "@/services/clients.service";
 import type { Client360Row } from "@/types/database";
 
 function formatDocument(value: string | null) {
@@ -72,6 +72,22 @@ function qualityClasses(quality: string | null) {
   return "text-slate-500";
 }
 
+function dateLabel(value: string | null) {
+  if (!value) return "Não informado";
+  const date = new Date(`${value.slice(0, 10)}T12:00:00Z`);
+  return Number.isNaN(date.getTime()) ? "Não informado" : new Intl.DateTimeFormat("pt-BR", { dateStyle: "long", timeZone: "UTC" }).format(date);
+}
+
+function whatsappUrl(value: string | null) {
+  const digits = value?.replace(/\D/g, "") ?? "";
+  if (digits.length < 10) return null;
+  return `https://wa.me/${digits.startsWith("55") ? digits : `55${digits}`}`;
+}
+
+function clientField(value: string | null) {
+  return value?.trim() || "Não cadastrado";
+}
+
 export function ClientsPage() {
   const scope = useCrmScope();
 
@@ -81,6 +97,20 @@ export function ClientsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
+  const [birthdayAlerts, setBirthdayAlerts] = useState<Map<string, number>>(new Map());
+  const [selectedClient, setSelectedClient] = useState<ClientDetail | null>(null);
+  const [profileLoading, setProfileLoading] = useState(false);
+  const [profileError, setProfileError] = useState<string | null>(null);
+
+  const openClient = async (clientId: string) => {
+    setSelectedClient(null);
+    setProfileLoading(true);
+    setProfileError(null);
+    const result = await loadClientDetail(scope, clientId);
+    setSelectedClient(result.data);
+    setProfileError(result.error);
+    setProfileLoading(false);
+  };
 
   useEffect(() => {
     let active = true;
@@ -89,9 +119,14 @@ export function ClientsPage() {
       setLoading(true);
       setError(null);
 
-      const result = await loadClientsScoped(scope);
+      const [result, birthdays] = await Promise.all([
+        loadClientsScoped(scope),
+        loadClientBirthdays(scope),
+      ]);
 
       if (!active) return;
+
+      setBirthdayAlerts(new Map(birthdays.map((item) => [item.cliente_id_global, item.dias_para_aniversario])));
 
       if (!result.ok) {
         setError(result.error.message);
@@ -324,14 +359,23 @@ export function ClientsPage() {
                           </div>
 
                           <div>
-                            <p className="max-w-[280px] truncate text-sm font-semibold text-slate-800">
+                            <button
+                              className="max-w-[280px] truncate text-left text-sm font-semibold text-[var(--brand-text)] underline-offset-2 hover:text-[var(--brand-accent-dark)] hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-accent)]"
+                              onClick={() => void openClient(client.cliente_id_global)}
+                              type="button"
+                            >
                               {client.nome_preferencial || "Nome não informado"}
-                            </p>
+                            </button>
                             <p className="mt-0.5 text-xs text-slate-400">
                               {client.tipo_pessoa || "Tipo não informado"}
                               {client.tem_conflito ? (
                                 <span className="ml-2 font-semibold text-amber-600">
                                   • conflito cadastral
+                                </span>
+                              ) : null}
+                              {birthdayAlerts.has(client.cliente_id_global) ? (
+                                <span className="ml-2 inline-flex rounded-full bg-amber-100 px-2 py-0.5 font-semibold text-amber-800">
+                                  {birthdayAlerts.get(client.cliente_id_global) === 0 ? "Aniversário hoje" : `Aniversário em ${birthdayAlerts.get(client.cliente_id_global)} dias`}
                                 </span>
                               ) : null}
                             </p>
@@ -396,6 +440,69 @@ export function ClientsPage() {
           </>
         )}
       </section>
+
+      {profileLoading || selectedClient || profileError ? (
+        <div
+          aria-label="Detalhes do cliente"
+          aria-modal="true"
+          className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-3 sm:p-6"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) {
+              setSelectedClient(null);
+              setProfileError(null);
+            }
+          }}
+          role="dialog"
+        >
+          <section className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-[var(--crm-border)] bg-[var(--crm-surface)] p-5 text-[var(--brand-text)] shadow-2xl sm:p-7">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--brand-accent-dark)]">Ficha do cliente</p>
+                <h2 className="mt-2 text-xl font-semibold">{selectedClient?.nome_completo ?? (profileLoading ? "Carregando cadastro…" : "Dados do cliente")}</h2>
+              </div>
+              <button className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-[var(--crm-border)] text-lg hover:bg-[var(--brand-bg)]" onClick={() => { setSelectedClient(null); setProfileError(null); }} type="button" aria-label="Fechar detalhes">×</button>
+            </div>
+
+            {profileLoading ? <p className="mt-6 text-sm text-[var(--crm-muted)]">Buscando o cadastro nas fontes disponíveis…</p> : null}
+            {profileError ? <p className="mt-6 rounded-xl border border-rose-300 bg-rose-50 p-4 text-sm text-rose-800" role="alert">Não foi possível abrir os dados deste cliente. ({profileError})</p> : null}
+            {selectedClient ? (
+              <>
+                {birthdayAlerts.has(selectedClient.cliente_id_global) ? (
+                  <p className="mt-4 inline-flex rounded-full bg-amber-100 px-3 py-1.5 text-xs font-semibold text-amber-900">
+                    {birthdayAlerts.get(selectedClient.cliente_id_global) === 0 ? "Aniversário hoje" : `Aniversário se aproximando · ${birthdayAlerts.get(selectedClient.cliente_id_global)} dias`}
+                  </p>
+                ) : null}
+                <dl className="mt-5 grid gap-3 sm:grid-cols-2">
+                  <DetailField label="Nome completo" value={clientField(selectedClient.nome_completo)} />
+                  <DetailField label="CPF / CNPJ" value={formatDocument(selectedClient.cpf_cnpj)} />
+                  <DetailField label="Endereço" value={clientField(selectedClient.endereco)} />
+                  <DetailField label="Chave PIX" value={clientField(selectedClient.pix)} />
+                  <DetailField label="WhatsApp do cliente" value={clientField(selectedClient.whatsapp)} />
+                  <DetailField label="E-mail" value={clientField(selectedClient.email)} />
+                  <DetailField label="Data de aniversário" value={dateLabel(selectedClient.data_nascimento)} />
+                  <DetailField label="Status no CRM" value={clientField(selectedClient.status_cliente)} />
+                </dl>
+                <p className="mt-4 text-[11px] text-[var(--crm-muted)]">Fontes consultadas: {selectedClient.fonte_dados}.</p>
+                <div className="mt-5 flex flex-wrap gap-2">
+                  {whatsappUrl(selectedClient.whatsapp) ? (
+                    <a className="inline-flex min-h-10 items-center justify-center rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white hover:bg-emerald-700" href={whatsappUrl(selectedClient.whatsapp)!} rel="noreferrer" target="_blank">Abrir conversa com o cliente</a>
+                  ) : <span className="rounded-xl bg-[var(--brand-bg)] px-4 py-3 text-xs text-[var(--crm-muted)]">O telefone do cliente não está cadastrado.</span>}
+                  <a className="inline-flex min-h-10 items-center justify-center rounded-xl border border-[var(--crm-border)] px-4 text-sm font-semibold text-[var(--brand-text)] hover:bg-[var(--brand-bg)]" href={`https://wa.me/556140429355?text=${encodeURIComponent(`Olá, preciso falar sobre o atendimento de ${selectedClient.nome_completo ?? "um cliente"}.`)}`} rel="noreferrer" target="_blank">Abrir canal da empresa · (61) 4042-9355</a>
+                </div>
+              </>
+            ) : null}
+          </section>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function DetailField({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="min-w-0 rounded-xl border border-[var(--crm-border)] bg-[var(--brand-bg)] p-3.5">
+      <dt className="text-[11px] font-medium text-[var(--crm-muted)]">{label}</dt>
+      <dd className="mt-1 break-words text-sm font-medium text-[var(--brand-text)]">{value}</dd>
     </div>
   );
 }

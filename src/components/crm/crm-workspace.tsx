@@ -74,6 +74,14 @@ export function CrmWorkspace({
     () => new Set(["dashboard"]),
   );
   const company = EMPRESAS.find((item) => item.slug === context.scope);
+  const prefetchTab = (id: string) => {
+    const kinds = id === "pipeline" ? ["pipeline", "opportunities", "tasks"]
+      : id === "clients" ? ["clients", "birthdays"]
+        : id === "leads" ? ["leads", "products"]
+          : id === "products" ? ["products"]
+            : id === "interactions" ? ["interactions"] : [];
+    for (const kind of kinds) void scopedRows(context.scope, kind as Parameters<typeof scopedRows>[1]);
+  };
 
   return (
     <CrmScopeContextProvider value={{ scope: context.scope, can_write: context.can_write, can_delete: context.can_delete }}>
@@ -124,6 +132,8 @@ export function CrmWorkspace({
                       : "border-slate-200 bg-white text-slate-600 hover:border-[var(--gold)]")
                   }
                   key={id}
+                  onPointerEnter={() => prefetchTab(id)}
+                  onFocus={() => prefetchTab(id)}
                   onClick={() => {
                     setTab(id);
                     setVisitedTabs((current) =>

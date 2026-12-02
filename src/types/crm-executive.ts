@@ -21,6 +21,35 @@ export type CrmExecutiveProduct = {
   lost_value: ExecutiveAmount;
 };
 
+export type CrmExecutiveLeadProduct = {
+  code: string;
+  name: string;
+  total: number;
+  in_funnel: number;
+  out_of_funnel: number;
+  lost_count: number;
+  objective_known: number;
+  objective_home: number;
+  objective_vehicle: number;
+  credit_known: number;
+  installment_known: number;
+  simulation_requested: number;
+  cazu_november: number;
+};
+
+export type CrmExecutiveLeadMetrics = {
+  total: number;
+  in_funnel: number;
+  out_of_funnel: number;
+  lost_count: number;
+  objective_known: number;
+  credit_known: number;
+  installment_known: number;
+  simulation_requested: number;
+  cazu_november: number;
+  products: CrmExecutiveLeadProduct[];
+};
+
 export type CrmExecutiveLossReason = {
   reason: string;
   count: number;
@@ -55,6 +84,7 @@ export type ServopaDelinquencyMetric = {
   clients: number;
   overdue_value: ExecutiveAmount;
   overdue_installments: number;
+  history_contracts?: number;
   history_available: boolean;
   history_reason?: string;
 };
@@ -101,6 +131,7 @@ export type CrmExecutiveBranch = {
   win_rate: number | null;
   stages: CrmExecutiveStage[];
   products: CrmExecutiveProduct[];
+  lead_metrics: CrmExecutiveLeadMetrics;
   loss_reasons: CrmExecutiveLossReason[];
   months: CrmExecutiveMonth[];
   servopa: ServopaExecutiveMetric | null;
