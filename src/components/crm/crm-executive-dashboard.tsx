@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 
 import { loadCrmExecutiveDashboard } from "@/services/crm-executive.service";
@@ -137,20 +137,133 @@ function MetricCard({
   label,
   value,
   detail,
+  breakdown = [],
+  source = "Indicadores do CRM no escopo selecionado.",
   accent = false,
 }: {
   label: string;
   value: string;
   detail: string;
+  breakdown?: { label: string; value: string }[];
+  source?: string;
   accent?: boolean;
 }) {
+  const [expanded, setExpanded] = useState(false);
+  const detailsId = useId();
+
   return (
-    <article className="rounded-2xl border border-[var(--crm-border)] bg-[var(--crm-surface)] p-4 sm:p-5">
-      <p className="text-xs font-medium text-[var(--crm-muted)]">{label}</p>
-      <p className={`mt-2 text-2xl font-semibold tracking-tight ${accent ? "text-[var(--brand-accent-dark)]" : "text-[var(--brand-text)]"}`}>
-        {value}
-      </p>
-      <p className="mt-1 text-xs leading-5 text-[var(--crm-muted)]">{detail}</p>
+    <article className="group relative rounded-2xl border border-[var(--crm-border)] bg-[var(--crm-surface)] transition-colors hover:border-[var(--brand-accent)] focus-within:border-[var(--brand-accent)]">
+      <button
+        aria-controls={detailsId}
+        aria-expanded={expanded}
+        aria-label={`${label}: ${value}. Abrir detalhamento`}
+        className="min-h-full w-full rounded-2xl p-4 text-left outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--crm-surface)] sm:p-5"
+        onClick={() => setExpanded((current) => !current)}
+        type="button"
+      >
+        <span className="flex items-start justify-between gap-2">
+          <span className="text-xs font-medium text-[var(--crm-muted)]">{label}</span>
+          <span aria-hidden="true" className="shrink-0 text-[10px] font-semibold text-[var(--brand-accent-dark)]">{expanded ? "Fechar" : "Detalhar"}</span>
+        </span>
+        <span className={`mt-2 block text-2xl font-semibold tracking-tight ${accent ? "text-[var(--brand-accent-dark)]" : "text-[var(--brand-text)]"}`}>
+          {value}
+        </span>
+        <span className="mt-1 block text-xs leading-5 text-[var(--crm-muted)]">{detail}</span>
+      </button>
+
+      {!expanded ? (
+        <div aria-hidden="true" className="pointer-events-none absolute bottom-[calc(100%+0.5rem)] left-0 z-30 hidden w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-[var(--crm-border)] bg-[var(--crm-surface)] p-3 shadow-xl group-hover:block group-focus-within:block">
+          <p className="text-xs font-semibold text-[var(--brand-text)]">{label} · {value}</p>
+          <p className="mt-1 text-[11px] leading-4 text-[var(--crm-muted)]">{detail}</p>
+          {breakdown.slice(0, 4).map((row) => (
+            <p className="mt-2 flex justify-between gap-3 text-[11px] leading-4 text-[var(--brand-text)]" key={`${row.label}-${row.value}`}>
+              <span className="min-w-0 truncate">{row.label}</span>
+              <span className="shrink-0 font-semibold">{row.value}</span>
+            </p>
+          ))}
+          <p className="mt-2 text-[10px] text-[var(--crm-muted)]">Clique ou toque para ver o detalhamento completo.</p>
+        </div>
+      ) : null}
+
+      {expanded ? (
+        <div className="mx-4 mb-4 rounded-xl border border-[var(--crm-border)] bg-[var(--brand-bg)] p-3 sm:mx-5 sm:mb-5" id={detailsId} role="region" aria-label={`Detalhamento: ${label}`}>
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--crm-muted)]">Detalhamento</p>
+          <dl className="mt-2 space-y-2">
+            {breakdown.length ? breakdown.map((row) => (
+              <div className="flex items-start justify-between gap-3 text-xs" key={`${row.label}-${row.value}`}>
+                <dt className="min-w-0 text-[var(--crm-muted)]">{row.label}</dt>
+                <dd className="shrink-0 text-right font-semibold text-[var(--brand-text)]">{row.value}</dd>
+              </div>
+            )) : <p className="text-xs text-[var(--crm-muted)]">{detail}</p>}
+          </dl>
+          <p className="mt-3 border-t border-[var(--crm-border)] pt-2 text-[10px] leading-4 text-[var(--crm-muted)]">Fonte: {source}</p>
+        </div>
+      ) : null}
+    </article>
+  );
+}
+
+function StageMetricCard({
+  stage,
+  maxStageCount,
+  breakdown,
+}: {
+  stage: CrmExecutiveStage;
+  maxStageCount: number;
+  breakdown: { label: string; value: string }[];
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const detailsId = useId();
+
+  return (
+    <article className="group relative rounded-xl border border-[var(--crm-border)] bg-[var(--brand-bg)] transition-colors hover:border-[var(--brand-accent)] focus-within:border-[var(--brand-accent)]">
+      <button
+        aria-controls={detailsId}
+        aria-expanded={expanded}
+        aria-label={`${stage.name}: ${count(stage.count)} oportunidades. Abrir detalhamento`}
+        className="w-full rounded-xl p-3.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-accent)]"
+        onClick={() => setExpanded((current) => !current)}
+        type="button"
+      >
+        <span className="flex items-center justify-between gap-2">
+          <span className="text-sm font-semibold text-[var(--brand-text)]">{stage.name}</span>
+          <span className="rounded-full bg-[var(--brand-surface)] px-2 py-1 text-xs font-semibold text-[var(--brand-text)]">{count(stage.count)}</span>
+        </span>
+        <span aria-hidden="true" className="mt-3 block h-1.5 overflow-hidden rounded-full bg-[var(--crm-border)]">
+          <span className="block h-full rounded-full bg-[var(--brand-accent)]" style={{ width: `${Math.max(stage.count ? 5 : 0, (stage.count / maxStageCount) * 100)}%` }} />
+        </span>
+        <span className="mt-2 block text-xs text-[var(--crm-muted)]">Potencial: <strong className="text-[var(--brand-text)]">{amount(stage.value)}</strong></span>
+        <span className="mt-1 block text-[10px] font-semibold text-[var(--brand-accent-dark)]">{expanded ? "Fechar detalhamento" : "Toque para detalhar"}</span>
+      </button>
+
+      {!expanded ? (
+        <div aria-hidden="true" className="pointer-events-none absolute bottom-[calc(100%+0.5rem)] left-0 z-30 hidden w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-[var(--crm-border)] bg-[var(--crm-surface)] p-3 shadow-xl group-hover:block group-focus-within:block">
+          <p className="text-xs font-semibold text-[var(--brand-text)]">{stage.name} · {count(stage.count)} oportunidades</p>
+          <p className="mt-1 text-[11px] text-[var(--crm-muted)]">Potencial nesta etapa: {amount(stage.value)}</p>
+          {breakdown.slice(0, 4).map((row) => (
+            <p className="mt-2 flex justify-between gap-3 text-[11px] text-[var(--brand-text)]" key={`${row.label}-${row.value}`}>
+              <span className="truncate">{row.label}</span>
+              <span className="shrink-0 font-semibold">{row.value}</span>
+            </p>
+          ))}
+          <p className="mt-2 text-[10px] text-[var(--crm-muted)]">Clique ou toque para ver o detalhamento completo.</p>
+        </div>
+      ) : null}
+
+      {expanded ? (
+        <div className="mx-3.5 mb-3.5 rounded-lg border border-[var(--crm-border)] bg-[var(--crm-surface)] p-3" id={detailsId} role="region" aria-label={`Detalhamento da etapa ${stage.name}`}>
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--crm-muted)]">Por filial</p>
+          <dl className="mt-2 space-y-2">
+            {breakdown.map((row) => (
+              <div className="flex items-start justify-between gap-3 text-xs" key={`${row.label}-${row.value}`}>
+                <dt className="text-[var(--crm-muted)]">{row.label}</dt>
+                <dd className="text-right font-semibold text-[var(--brand-text)]">{row.value}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="mt-3 border-t border-[var(--crm-border)] pt-2 text-[10px] leading-4 text-[var(--crm-muted)]">Conta oportunidades que estão nesta etapa. O potencial soma os valores informados para essas oportunidades.</p>
+        </div>
+      ) : null}
     </article>
   );
 }
@@ -180,6 +293,11 @@ function Panel({
 function monthLabel(month: string) {
   const date = new Date(`${month}-01T12:00:00`);
   return new Intl.DateTimeFormat("pt-BR", { month: "short" }).format(date).replace(".", "");
+}
+
+function monthYearLabel(month: string) {
+  const date = new Date(`${month}-01T12:00:00`);
+  return new Intl.DateTimeFormat("pt-BR", { month: "short", year: "numeric" }).format(date).replace(".", "");
 }
 
 export function CrmExecutiveDashboard({ context }: { context: CrmScopeContext }) {
@@ -317,19 +435,88 @@ export function CrmExecutiveDashboard({ context }: { context: CrmScopeContext })
       ) : (
         <>
           <section aria-label="Indicadores do funil" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-            <MetricCard label="Leads em aberto" value={count(totals.openCount)} detail="Oportunidades nas etapas abertas do CRM" />
-            <MetricCard label="Potencial em aberto" value={amount(totals.openValue)} detail="Soma do valor potencial no funil" accent />
-            <MetricCard label="Propostas" value={count(totals.proposalCount)} detail={proposalValue === null ? "Valor de proposta indisponível" : `Em etapa de proposta · ${amount(proposalValue)}`} />
-            <MetricCard label="Fechados no CRM" value={count(totals.wonCount)} detail={`${amount(totals.wonValue)} registrados como ganhos`} />
-            <MetricCard label="Taxa de fechamento" value={totals.winRate === null ? "—" : `${totals.winRate.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`} detail={`${count(totals.wonCount)} ganhos de ${count(totals.closedCount)} oportunidades encerradas`} />
+            <MetricCard
+              label="Leads em aberto"
+              value={count(totals.openCount)}
+              detail="Oportunidades nas etapas abertas do CRM"
+              breakdown={visibleBranches.map((branch) => ({ label: branch.name, value: `${count(branch.open_count)} oportunidades` }))}
+              source="Oportunidades em etapas abertas do CRM, separadas por filial."
+            />
+            <MetricCard
+              label="Potencial em aberto"
+              value={amount(totals.openValue)}
+              detail="Soma do valor potencial no funil"
+              breakdown={visibleBranches.map((branch) => ({ label: branch.name, value: `${amount(branch.open_value)} · ${count(branch.open_count)} oportunidades` }))}
+              source="Valor potencial das oportunidades abertas. O total respeita a permissão financeira do usuário."
+              accent
+            />
+            <MetricCard
+              label="Propostas"
+              value={count(totals.proposalCount)}
+              detail={proposalValue === null ? "Valor de proposta indisponível" : `Em etapa de proposta · ${amount(proposalValue)}`}
+              breakdown={visibleBranches.map((branch) => ({
+                label: branch.name,
+                value: `${count(branch.proposal_count)} propostas · ${amount(branch.stages.find((stage) => stage.code.toUpperCase() === "PROPOSTA")?.value ?? null)}`,
+              }))}
+              source="Oportunidades na etapa Proposta do funil; o valor só aparece quando a fonte o informa."
+            />
+            <MetricCard
+              label="Fechados no CRM"
+              value={count(totals.wonCount)}
+              detail={`${amount(totals.wonValue)} registrados como ganhos`}
+              breakdown={visibleBranches.map((branch) => ({ label: branch.name, value: `${count(branch.won_count)} ganhos · ${amount(branch.won_value)}` }))}
+              source="Oportunidades marcadas como ganhas no CRM."
+            />
+            <MetricCard
+              label="Taxa de fechamento"
+              value={totals.winRate === null ? "—" : `${totals.winRate.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`}
+              detail={`${count(totals.wonCount)} ganhos de ${count(totals.closedCount)} oportunidades encerradas`}
+              breakdown={visibleBranches.map((branch) => {
+                const closed = branch.won_count + branch.lost_count;
+                const rate = closed ? `${((branch.won_count / closed) * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%` : "—";
+                return { label: branch.name, value: `${rate} · ${count(branch.won_count)} ganhos / ${count(closed)} encerrados` };
+              })}
+              source="Ganhos ÷ total de oportunidades encerradas (ganhas + perdidas). Oportunidades ainda abertas não entram na taxa."
+            />
           </section>
 
           <section aria-label="Indicadores de leads recebidos" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-            <MetricCard label="Leads recebidos" value={count(totals.leadMetrics.total)} detail="Todos os registros da central comercial neste escopo" />
-            <MetricCard label="Leads no funil" value={count(totals.leadMetrics.in_funnel)} detail="Já vinculados a uma oportunidade do CRM" accent />
-            <MetricCard label="Fora do funil" value={count(totals.leadMetrics.out_of_funnel)} detail="Aguardam encaminhamento para acompanhamento" />
-            <MetricCard label="Com objetivo informado" value={count(totals.leadMetrics.objective_known)} detail="Objetivo preenchido no formulário ou atendimento" />
-            <MetricCard label="Cazu · novembro" value={count(totals.leadMetrics.cazu_november)} detail="Leads recebidos no WhatsApp em novembro de 2026" />
+            <MetricCard
+              label="Leads recebidos"
+              value={count(totals.leadMetrics.total)}
+              detail="Todos os registros da central comercial neste escopo"
+              breakdown={visibleBranches.map((branch) => ({ label: branch.name, value: `${count(branch.lead_metrics.total)} leads` }))}
+              source="Registros recebidos na central comercial dentro do escopo e período carregados pelo painel."
+            />
+            <MetricCard
+              label="Leads no funil"
+              value={count(totals.leadMetrics.in_funnel)}
+              detail="Já vinculados a uma oportunidade do CRM"
+              breakdown={visibleBranches.map((branch) => ({ label: branch.name, value: `${count(branch.lead_metrics.in_funnel)} no funil` }))}
+              source="Leads que já possuem vínculo com uma oportunidade do CRM."
+              accent
+            />
+            <MetricCard
+              label="Fora do funil"
+              value={count(totals.leadMetrics.out_of_funnel)}
+              detail="Aguardam encaminhamento para acompanhamento"
+              breakdown={visibleBranches.map((branch) => ({ label: branch.name, value: `${count(branch.lead_metrics.out_of_funnel)} fora do funil` }))}
+              source="Leads da central ainda sem oportunidade vinculada no CRM."
+            />
+            <MetricCard
+              label="Com objetivo informado"
+              value={count(totals.leadMetrics.objective_known)}
+              detail="Objetivo preenchido no formulário ou atendimento"
+              breakdown={visibleBranches.map((branch) => ({ label: branch.name, value: `${count(branch.lead_metrics.objective_known)} com objetivo` }))}
+              source="Leads cujo formulário ou atendimento registrou um objetivo comercial."
+            />
+            <MetricCard
+              label="Cazu · novembro"
+              value={count(totals.leadMetrics.cazu_november)}
+              detail="Leads recebidos no WhatsApp em novembro de 2026"
+              breakdown={visibleBranches.map((branch) => ({ label: branch.name, value: `${count(branch.lead_metrics.cazu_november)} leads Cazu` }))}
+              source="Registros do canal WhatsApp Cazu recebidos em novembro de 2026."
+            />
           </section>
 
           <div className="grid gap-4 xl:grid-cols-[minmax(0,1.35fr)_minmax(300px,.8fr)]">
@@ -337,16 +524,15 @@ export function CrmExecutiveDashboard({ context }: { context: CrmScopeContext })
               {totals.stages.length ? (
                 <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                   {totals.stages.map((stage) => (
-                    <article className="rounded-xl border border-[var(--crm-border)] bg-[var(--brand-bg)] p-3.5" key={stage.code}>
-                      <div className="flex items-center justify-between gap-2">
-                        <h3 className="text-sm font-semibold text-[var(--brand-text)]">{stage.name}</h3>
-                        <span className="rounded-full bg-[var(--brand-surface)] px-2 py-1 text-xs font-semibold text-[var(--brand-text)]">{count(stage.count)}</span>
-                      </div>
-                      <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-[var(--crm-border)]">
-                        <div className="h-full rounded-full bg-[var(--brand-accent)]" style={{ width: `${Math.max(stage.count ? 5 : 0, (stage.count / maxStageCount) * 100)}%` }} />
-                      </div>
-                      <p className="mt-2 text-xs text-[var(--crm-muted)]">Potencial: <span className="font-semibold text-[var(--brand-text)]">{amount(stage.value)}</span></p>
-                    </article>
+                    <StageMetricCard
+                      key={stage.code}
+                      stage={stage}
+                      maxStageCount={maxStageCount}
+                      breakdown={visibleBranches.map((branch) => {
+                        const branchStage = branch.stages.find((item) => item.code === stage.code);
+                        return { label: branch.name, value: `${count(branchStage?.count ?? 0)} oportunidades · ${amount(branchStage?.value ?? null)}` };
+                      })}
+                    />
                   ))}
                 </div>
               ) : (
@@ -504,15 +690,75 @@ function ServopaPanel({
   return (
     <Panel title="Consórcio · Capuzzo Cred" description="Produção Servopa e inadimplência atual. Os fechamentos abaixo são contratos da fonte oficial; o funil acima acompanha oportunidades do CRM.">
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <MetricCard label="Contratos registrados" value={count(metric.total_records ?? 0)} detail={`${count(metric.active_count ?? 0)} ativos · ${count(metric.cancelled_count ?? 0)} cancelados · ${count(metric.reversed_count ?? 0)} estornados`} />
-        <MetricCard label="Crédito ativo" value={amount(metric.active_credit ?? null)} detail={`${count(metric.active_count ?? 0)} contratos ativos`} accent />
-        <MetricCard label="Crédito vendido" value={amount(metric.sold_credit ?? null)} detail={`${count(metric.sold_count ?? 0)} contratos sem estorno`} />
-        <MetricCard label="Ticket médio vendido" value={amount(metric.avg_sold_ticket ?? null)} detail="Contratos vendidos sem estorno" />
-        <MetricCard label="Ticket médio ativo" value={amount(metric.avg_active_ticket ?? null)} detail={`Parcela média ativa: ${amount(metric.avg_active_installment ?? null)}`} />
-        <MetricCard label="Média de vendas por mês" value={amount(monthlyAverage)} detail="Crédito registrado nos últimos 12 meses" />
-        <MetricCard label="Contemplados / alienados" value={`${count(metric.contemplated_count ?? 0)} / ${count(metric.alienated_count ?? 0)}`} detail="Contratos com marcador positivo na Servopa" />
-        <MetricCard label="Contratos com seguro" value={count(metric.insured_count ?? 0)} detail={`${count(metric.active_insured_count ?? 0)} ativos com seguro`} />
-        <MetricCard label="Contratos flex" value={count(metric.flex_count ?? 0)} detail="Marcados como flex na base Servopa" />
+        <MetricCard
+          label="Contratos registrados"
+          value={count(metric.total_records ?? 0)}
+          detail={`${count(metric.active_count ?? 0)} ativos · ${count(metric.cancelled_count ?? 0)} cancelados · ${count(metric.reversed_count ?? 0)} estornados`}
+          breakdown={[
+            { label: "Ativos", value: count(metric.active_count ?? 0) },
+            { label: "Cancelados", value: count(metric.cancelled_count ?? 0) },
+            { label: "Estornados", value: count(metric.reversed_count ?? 0) },
+            { label: "Demais situações", value: count(Math.max(0, (metric.total_records ?? 0) - (metric.active_count ?? 0) - (metric.cancelled_count ?? 0) - (metric.reversed_count ?? 0))) },
+          ]}
+          source="Contratos identificados na base oficial Servopa, agrupados pela situação atual."
+        />
+        <MetricCard
+          label="Crédito ativo"
+          value={amount(metric.active_credit ?? null)}
+          detail={`${count(metric.active_count ?? 0)} contratos ativos`}
+          breakdown={products.map((product) => ({ label: `${product.name} · ${product.segment}`, value: `${count(product.active)} · ${amount(product.credit_active)}` }))}
+          source="Crédito dos contratos ativos na Servopa, agrupado por produto e segmento."
+          accent
+        />
+        <MetricCard
+          label="Crédito vendido"
+          value={amount(metric.sold_credit ?? null)}
+          detail={`${count(metric.sold_count ?? 0)} contratos sem estorno`}
+          breakdown={products.map((product) => ({ label: `${product.name} · ${product.segment}`, value: `${count(product.contracts)} · ${amount(product.credit_sold)}` }))}
+          source="Crédito dos contratos vendidos sem estorno, agrupado por produto e segmento."
+        />
+        <MetricCard
+          label="Ticket médio vendido"
+          value={amount(metric.avg_sold_ticket ?? null)}
+          detail="Contratos vendidos sem estorno"
+          breakdown={[{ label: "Contratos considerados", value: count(metric.sold_count ?? 0) }, { label: "Crédito vendido", value: amount(metric.sold_credit ?? null) }]}
+          source="Crédito vendido dividido pela quantidade de contratos vendidos sem estorno."
+        />
+        <MetricCard
+          label="Ticket médio ativo"
+          value={amount(metric.avg_active_ticket ?? null)}
+          detail={`Parcela média ativa: ${amount(metric.avg_active_installment ?? null)}`}
+          breakdown={[{ label: "Contratos ativos", value: count(metric.active_count ?? 0) }, { label: "Crédito ativo", value: amount(metric.active_credit ?? null) }, { label: "Parcela média", value: amount(metric.avg_active_installment ?? null) }]}
+          source="Ticket médio calculado sobre contratos ativos; parcela média considera o valor mensal registrado na Servopa."
+        />
+        <MetricCard
+          label="Média de vendas por mês"
+          value={amount(monthlyAverage)}
+          detail="Crédito registrado nos últimos 12 meses"
+          breakdown={(metric.months ?? []).map((month) => ({ label: monthYearLabel(month.month), value: `${count(month.contracts)} contratos · ${amount(month.credit)}` }))}
+          source="Soma do crédito vendido na janela de 12 meses dividida por 12."
+        />
+        <MetricCard
+          label="Contemplados / alienados"
+          value={`${count(metric.contemplated_count ?? 0)} / ${count(metric.alienated_count ?? 0)}`}
+          detail="Contratos com marcador positivo na Servopa"
+          breakdown={[{ label: "Contemplados", value: count(metric.contemplated_count ?? 0) }, { label: "Alienados", value: count(metric.alienated_count ?? 0) }]}
+          source="Marcadores de contemplação e alienação registrados nos contratos da Servopa."
+        />
+        <MetricCard
+          label="Contratos com seguro"
+          value={count(metric.insured_count ?? 0)}
+          detail={`${count(metric.active_insured_count ?? 0)} ativos com seguro`}
+          breakdown={[{ label: "Com seguro", value: count(metric.insured_count ?? 0) }, { label: "Ativos com seguro", value: count(metric.active_insured_count ?? 0) }]}
+          source="Contratos marcados com seguro na base Servopa; comissão não é estimada quando a taxa não está disponível."
+        />
+        <MetricCard
+          label="Contratos flex"
+          value={count(metric.flex_count ?? 0)}
+          detail="Marcados como flex na base Servopa"
+          breakdown={[{ label: "Contratos flex", value: count(metric.flex_count ?? 0) }, { label: "Todos os contratos", value: count(metric.total_records ?? 0) }]}
+          source="Marcador de flex do contrato na base Servopa."
+        />
       </div>
 
       <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(280px,.8fr)]">
