@@ -988,7 +988,7 @@ export function CrmPage() {
         </section>
       ) : (
         <section className="overflow-x-auto pb-2">
-          <div className="grid min-w-[1960px] grid-cols-7 gap-4">
+          <div className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {pipeline.map(
               (stage) => {
                 const stageOpportunities =
@@ -1011,7 +1011,7 @@ export function CrmPage() {
 
                 return (
                   <div
-                    className="min-h-[520px] rounded-2xl border border-slate-200 bg-slate-100/60 p-3"
+                    className="min-w-0 rounded-2xl border border-slate-200 bg-slate-100/60 p-3"
                     key={
                       stage.etapa_id
                     }
@@ -1595,7 +1595,7 @@ function OpportunityCard({
         </div>
       ) : null}
 
-      <div className="mt-4 grid grid-cols-2 gap-2 border-t border-slate-100 pt-3">
+      <div className="mt-4 flex flex-wrap gap-2 [&>button]:min-w-0 [&>button]:max-w-full [&>button]:whitespace-normal [&>button]:break-words border-t border-slate-100 pt-3">
         {canWrite ? <button
           className="rounded-lg border border-slate-200 px-2 py-2 text-[11px] font-semibold text-slate-600 hover:bg-slate-50"
           onClick={() =>

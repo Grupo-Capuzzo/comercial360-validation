@@ -50,27 +50,6 @@ function statusClasses(status: string | null) {
   return "bg-slate-100 text-slate-600 ring-slate-500/20";
 }
 
-function qualityClasses(quality: string | null) {
-  const normalized = quality?.toLowerCase() ?? "";
-
-  if (
-    normalized.includes("bom") ||
-    normalized.includes("ok") ||
-    normalized.includes("complet")
-  ) {
-    return "text-emerald-700";
-  }
-
-  if (
-    normalized.includes("pend") ||
-    normalized.includes("incomplet") ||
-    normalized.includes("baixa")
-  ) {
-    return "text-amber-700";
-  }
-
-  return "text-slate-500";
-}
 
 function dateLabel(value: string | null) {
   if (!value) return "Não informado";
@@ -338,9 +317,7 @@ export function ClientsPage() {
                     <th className="px-5 py-3 text-center text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                       Ativos
                     </th>
-                    <th className="px-5 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                      Qualidade
-                    </th>
+
                   </tr>
                 </thead>
 
@@ -418,15 +395,7 @@ export function ClientsPage() {
                         )}
                       </td>
 
-                      <td className="px-5 py-4">
-                        <span
-                          className={`text-xs font-semibold ${qualityClasses(
-                            client.qualidade_cadastro,
-                          )}`}
-                        >
-                          {client.qualidade_cadastro || "Não avaliado"}
-                        </span>
-                      </td>
+
                     </tr>
                   ))}
                 </tbody>

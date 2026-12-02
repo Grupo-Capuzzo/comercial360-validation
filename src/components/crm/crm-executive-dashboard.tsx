@@ -1,6 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { loadLeads } from "@/services/leads.service";
+import { scopedRows } from "@/services/crm-scope.client";
+import type { CrmOpportunityRow, LeadCentralRow } from "@/types/database";
 import { useRouter } from "next/navigation";
 
 import { loadCrmExecutiveDashboard } from "@/services/crm-executive.service";
@@ -157,7 +160,7 @@ function MetricCard({
         aria-controls={detailsId}
         aria-expanded={expanded}
         aria-label={`${label}: ${value}. Abrir detalhamento`}
-        className="min-h-full w-full rounded-2xl p-4 text-left outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--crm-surface)] sm:p-5"
+        className="w-full rounded-2xl p-4 text-left outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--crm-surface)] sm:p-5"
         onClick={() => setExpanded((current) => !current)}
         type="button"
       >
@@ -188,11 +191,11 @@ function MetricCard({
       {expanded ? (
         <div className="mx-4 mb-4 rounded-xl border border-[var(--crm-border)] bg-[var(--brand-bg)] p-3 sm:mx-5 sm:mb-5" id={detailsId} role="region" aria-label={`Detalhamento: ${label}`}>
           <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--crm-muted)]">Detalhamento</p>
-          <dl className="mt-2 space-y-2">
+          <dl className="mt-2 max-h-72 space-y-2 overflow-y-auto">
             {breakdown.length ? breakdown.map((row) => (
               <div className="flex items-start justify-between gap-3 text-xs" key={`${row.label}-${row.value}`}>
                 <dt className="min-w-0 text-[var(--crm-muted)]">{row.label}</dt>
-                <dd className="shrink-0 text-right font-semibold text-[var(--brand-text)]">{row.value}</dd>
+                <dd className="min-w-0 break-words text-right font-semibold text-[var(--brand-text)]">{row.value}</dd>
               </div>
             )) : <p className="text-xs text-[var(--crm-muted)]">{detail}</p>}
           </dl>
@@ -252,8 +255,8 @@ function StageMetricCard({
 
       {expanded ? (
         <div className="mx-3.5 mb-3.5 rounded-lg border border-[var(--crm-border)] bg-[var(--crm-surface)] p-3" id={detailsId} role="region" aria-label={`Detalhamento da etapa ${stage.name}`}>
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--crm-muted)]">Por filial</p>
-          <dl className="mt-2 space-y-2">
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--crm-muted)]">Oportunidades</p>
+          <dl className="mt-2 max-h-72 space-y-2 overflow-y-auto">
             {breakdown.map((row) => (
               <div className="flex items-start justify-between gap-3 text-xs" key={`${row.label}-${row.value}`}>
                 <dt className="text-[var(--crm-muted)]">{row.label}</dt>
@@ -357,6 +360,20 @@ export function CrmExecutiveDashboard({ context }: { context: CrmScopeContext })
     };
   }, [data?.can_view_values, visibleBranches]);
 
+  const recordScope = context.general && selectedBranch !== "todas" ? selectedBranch : context.scope;
+  const [records,setRecords] = useState<{scope:string;leads:LeadCentralRow[];ops:CrmOpportunityRow[]}|null>(null);
+  useEffect(()=>{
+    let current=true;
+    Promise.all([loadLeads(recordScope),scopedRows<CrmOpportunityRow>(recordScope,"opportunities")]).then(([l,o])=>{
+      if(current && !l.error && !o.error) setRecords({scope:recordScope,leads:l.data,ops:o.data});
+    }).catch(()=>{});
+    return ()=>{current=false;};
+  },[recordScope]);
+  const leads = records?.scope===recordScope ? records.leads : [];
+  const ops = records?.scope===recordScope ? records.ops : [];
+  const opportunityRows=(filter:(o:CrmOpportunityRow)=>boolean)=>ops.filter(filter).map(o=>({label:o.nome_cliente||o.nome_prospect||o.titulo,value:[o.etapa_nome, data?.can_view_values ? amount(o.valor_potencial):null, o.proxima_acao].filter(Boolean).join(" · ")}));
+  const leadRows=(filter:(l:LeadCentralRow)=>boolean)=>leads.filter(filter).map(l=>({label:l.nome,value:[l.objetivo,l.origem,l.investimento_mensal].filter(Boolean).join(" · ")}));
+  const linked=(l:LeadCentralRow)=>Boolean(l.detalhes && typeof l.detalhes==="object" && !Array.isArray(l.detalhes) && l.detalhes.crm_oportunidade_id);
   const proposalValue = totals.stages.find((stage) => stage.code.toUpperCase() === "PROPOSTA")?.value ?? null;
   const servopa = visibleBranches.find((branch) => branch.scope === "cred")?.servopa ?? null;
   const canOpenCredProposalTool = (data?.branches ?? []).some((branch) => branch.scope === "cred");
@@ -439,14 +456,14 @@ export function CrmExecutiveDashboard({ context }: { context: CrmScopeContext })
               label="Leads em aberto"
               value={count(totals.openCount)}
               detail="Oportunidades nas etapas abertas do CRM"
-              breakdown={visibleBranches.map((branch) => ({ label: branch.name, value: `${count(branch.open_count)} oportunidades` }))}
+              breakdown={opportunityRows(o=>o.etapa_tipo==="aberta")}
               source="Oportunidades em etapas abertas do CRM, separadas por filial."
             />
             <MetricCard
               label="Potencial em aberto"
               value={amount(totals.openValue)}
               detail="Soma do valor potencial no funil"
-              breakdown={visibleBranches.map((branch) => ({ label: branch.name, value: `${amount(branch.open_value)} · ${count(branch.open_count)} oportunidades` }))}
+              breakdown={opportunityRows(o=>o.etapa_tipo==="aberta")}
               source="Valor potencial das oportunidades abertas. O total respeita a permissão financeira do usuário."
               accent
             />
@@ -454,45 +471,39 @@ export function CrmExecutiveDashboard({ context }: { context: CrmScopeContext })
               label="Propostas"
               value={count(totals.proposalCount)}
               detail={proposalValue === null ? "Valor de proposta indisponível" : `Em etapa de proposta · ${amount(proposalValue)}`}
-              breakdown={visibleBranches.map((branch) => ({
-                label: branch.name,
-                value: `${count(branch.proposal_count)} propostas · ${amount(branch.stages.find((stage) => stage.code.toUpperCase() === "PROPOSTA")?.value ?? null)}`,
-              }))}
+              breakdown={opportunityRows(o=>o.etapa_codigo.toUpperCase()==="PROPOSTA")}
               source="Oportunidades na etapa Proposta do funil; o valor só aparece quando a fonte o informa."
             />
             <MetricCard
               label="Fechados no CRM"
               value={count(totals.wonCount)}
               detail={`${amount(totals.wonValue)} registrados como ganhos`}
-              breakdown={visibleBranches.map((branch) => ({ label: branch.name, value: `${count(branch.won_count)} ganhos · ${amount(branch.won_value)}` }))}
+              breakdown={opportunityRows(o=>o.etapa_tipo==="ganha")}
               source="Oportunidades marcadas como ganhas no CRM."
             />
             <MetricCard
               label="Taxa de fechamento"
               value={totals.winRate === null ? "—" : `${totals.winRate.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`}
               detail={`${count(totals.wonCount)} ganhos de ${count(totals.closedCount)} oportunidades encerradas`}
-              breakdown={visibleBranches.map((branch) => {
-                const closed = branch.won_count + branch.lost_count;
-                const rate = closed ? `${((branch.won_count / closed) * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%` : "—";
-                return { label: branch.name, value: `${rate} · ${count(branch.won_count)} ganhos / ${count(closed)} encerrados` };
-              })}
+              breakdown={opportunityRows(o=>["ganha","perdida"].includes(o.etapa_tipo))}
               source="Ganhos ÷ total de oportunidades encerradas (ganhas + perdidas). Oportunidades ainda abertas não entram na taxa."
             />
           </section>
 
+          <LeadHistory key={context.general ? selectedBranch : context.scope} scope={context.general && selectedBranch !== "todas" ? selectedBranch : context.scope} />
           <section aria-label="Indicadores de leads recebidos" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
             <MetricCard
               label="Leads recebidos"
               value={count(totals.leadMetrics.total)}
               detail="Todos os registros da central comercial neste escopo"
-              breakdown={visibleBranches.map((branch) => ({ label: branch.name, value: `${count(branch.lead_metrics.total)} leads` }))}
+              breakdown={leadRows(()=>true)}
               source="Registros recebidos na central comercial dentro do escopo e período carregados pelo painel."
             />
             <MetricCard
               label="Leads no funil"
               value={count(totals.leadMetrics.in_funnel)}
               detail="Já vinculados a uma oportunidade do CRM"
-              breakdown={visibleBranches.map((branch) => ({ label: branch.name, value: `${count(branch.lead_metrics.in_funnel)} no funil` }))}
+              breakdown={leadRows(linked)}
               source="Leads que já possuem vínculo com uma oportunidade do CRM."
               accent
             />
@@ -500,21 +511,21 @@ export function CrmExecutiveDashboard({ context }: { context: CrmScopeContext })
               label="Fora do funil"
               value={count(totals.leadMetrics.out_of_funnel)}
               detail="Aguardam encaminhamento para acompanhamento"
-              breakdown={visibleBranches.map((branch) => ({ label: branch.name, value: `${count(branch.lead_metrics.out_of_funnel)} fora do funil` }))}
+              breakdown={leadRows(l=>!linked(l))}
               source="Leads da central ainda sem oportunidade vinculada no CRM."
             />
             <MetricCard
               label="Com objetivo informado"
               value={count(totals.leadMetrics.objective_known)}
               detail="Objetivo preenchido no formulário ou atendimento"
-              breakdown={visibleBranches.map((branch) => ({ label: branch.name, value: `${count(branch.lead_metrics.objective_known)} com objetivo` }))}
+              breakdown={leadRows(l=>Boolean(l.objetivo?.trim()))}
               source="Leads cujo formulário ou atendimento registrou um objetivo comercial."
             />
             <MetricCard
               label="Cazu · novembro"
               value={count(totals.leadMetrics.cazu_november)}
               detail="Leads recebidos no WhatsApp em novembro de 2026"
-              breakdown={visibleBranches.map((branch) => ({ label: branch.name, value: `${count(branch.lead_metrics.cazu_november)} leads Cazu` }))}
+              breakdown={leadRows(l=>l.origem==="Atendimento WhatsApp Cazu" && l.origem_tipo?.toLowerCase()==="hermes" && l.data_entrada>="2026-11-01T03:00" && l.data_entrada<"2026-12-01T03:00")}
               source="Registros do canal WhatsApp Cazu recebidos em novembro de 2026."
             />
           </section>
@@ -528,10 +539,7 @@ export function CrmExecutiveDashboard({ context }: { context: CrmScopeContext })
                       key={stage.code}
                       stage={stage}
                       maxStageCount={maxStageCount}
-                      breakdown={visibleBranches.map((branch) => {
-                        const branchStage = branch.stages.find((item) => item.code === stage.code);
-                        return { label: branch.name, value: `${count(branchStage?.count ?? 0)} oportunidades · ${amount(branchStage?.value ?? null)}` };
-                      })}
+                      breakdown={opportunityRows(o=>o.etapa_codigo===stage.code)}
                     />
                   ))}
                 </div>
@@ -661,6 +669,36 @@ export function CrmExecutiveDashboard({ context }: { context: CrmScopeContext })
   );
 }
 
+function LeadHistory({ scope }: {scope: string}) {
+  const [rows,setRows] = useState<LeadCentralRow[]>([]);
+  const [state,setState] = useState("Carregando histórico…");
+  const [selection,setSelection] = useState("");
+  const [dimension,setDimension] = useState("Objetivo");
+  const [status,setStatus] = useState("nao_convertido");
+  useEffect(() => {
+    let current = true;
+    loadLeads(scope).then(result => {
+      if (current) { setRows(result.data); setState(result.error ? "Falha ao consultar os leads." : ""); }
+    }).catch(() => { if(current) setState("Falha ao consultar os leads."); });
+    return () => { current = false; };
+  }, [scope]);
+  const groups = new Map<string,LeadCentralRow[]>();
+  for (const lead of rows.filter(r => !status || r.status === status)) {
+    const origin = lead.origem || "Sem origem";
+    const channel = /remarketing/i.test(origin) ? "Remarketing" : /whats|cazu|hermes/i.test(origin) ? "WhatsApp" : /palestra|crea|sinduscon|secretaria de obras|capuzzo experience/i.test(origin) ? "Palestras e eventos" : /instagram/i.test(origin) ? "Instagram" : origin;
+    const field = dimension === "Objetivo" ? lead.objetivo : dimension === "Parcela" ? lead.investimento_mensal : dimension === "Crédito" ? lead.faixa_valor : dimension === "Canal" ? channel : dimension === "Mês de entrada" ? lead.data_entrada?.slice(0,7) : origin;
+    for (const key of new Set((field || "").split(";").map(v=>v.trim()).filter(Boolean).map(v=>v.toLocaleLowerCase("pt-BR")).concat(field?.trim() ? [] : ["Não informado"]))) {
+      const bucket = groups.get(key) || []; bucket.push(lead); groups.set(key,bucket);
+    }
+  }
+  return <Panel title="Carteira para follow-up" description="Selecione uma faixa, objetivo ou canal para ver quem contatar. Um lead pode ter vários objetivos.">
+    <div className="flex flex-wrap gap-3"><select aria-label="Situação dos leads" value={status} onChange={e=>{setStatus(e.target.value);setSelection("");}}><option value="nao_convertido">Não convertidos</option><option value="">Todos os leads</option></select>
+    <select aria-label="Analisar por" value={dimension} onChange={e=>{setDimension(e.target.value);setSelection("");}}>{["Objetivo","Parcela","Crédito","Canal","Origem","Mês de entrada"].map(x=><option key={x}>{x}</option>)}</select></div>
+    {state || <div className="my-3 flex flex-wrap gap-2">{[...groups].sort((a,b)=>b[1].length-a[1].length).map(([key,list])=><button type="button" aria-pressed={selection===key} className="rounded-lg border px-3 py-2 text-sm aria-pressed:font-bold" key={key} onClick={()=>setSelection(key)}>{key} · {list.length}</button>)}{!groups.size && "Nenhum lead neste recorte."}</div>}
+    {selection && <ul className="max-h-96 space-y-2 overflow-auto">{groups.get(selection)?.map(l=><li key={l.lead_id} className="rounded-lg border p-3 text-sm"><strong>{l.nome}</strong> · {l.origem || "Origem não informada"}<br/>{l.objetivo || "Sem objetivo"} · Crédito: {l.faixa_valor || "não informado"} · Parcela: {l.investimento_mensal || "não informada"}</li>)}</ul>}
+  </Panel>;
+}
+
 function EmptyState({ message }: { message: string }) {
   return <p className="rounded-xl bg-[var(--brand-bg)] px-4 py-6 text-center text-sm text-[var(--crm-muted)]">{message}</p>;
 }
@@ -686,6 +724,8 @@ function ServopaPanel({
   }
 
   const products = metric.products ?? [];
+  const segments = new Map<string,{ contracts:number; active:number; credit:number }>();
+  for(const p of products){const row=segments.get(p.segment) || {contracts:0,active:0,credit:0}; row.contracts+=p.contracts; row.active+=p.active; row.credit+=p.credit_sold || 0; segments.set(p.segment,row);}
   const delinquency = metric.delinquency;
   return (
     <Panel title="Consórcio · Capuzzo Cred" description="Produção Servopa e inadimplência atual. Os fechamentos abaixo são contratos da fonte oficial; o funil acima acompanha oportunidades do CRM.">
@@ -763,20 +803,8 @@ function ServopaPanel({
 
       <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(280px,.8fr)]">
         <section className="rounded-xl border border-[var(--crm-border)] p-4">
-          <h3 className="text-sm font-semibold text-[var(--brand-text)]">Contratos por produto</h3>
-          <p className="mt-1 text-xs text-[var(--crm-muted)]">Segmentos disponíveis: imóvel e móvel.</p>
-          <div className="mt-3 space-y-2">
-            {products.slice(0, 6).map((product) => (
-              <div className="flex items-center justify-between gap-3 rounded-lg bg-[var(--brand-bg)] px-3 py-2" key={`${product.segment}-${product.name}`}>
-                <div className="min-w-0">
-                  <p className="truncate text-xs font-semibold text-[var(--brand-text)]">{product.name}</p>
-                  <p className="text-[10px] text-[var(--crm-muted)]">{product.segment} · {count(product.active)} ativos</p>
-                </div>
-                <p className="shrink-0 text-right text-xs font-semibold text-[var(--brand-text)]">{count(product.contracts)}<span className="block font-normal text-[var(--crm-muted)]">{amount(product.credit_sold)}</span></p>
-              </div>
-            ))}
-            {!products.length ? <p className="text-xs text-[var(--crm-muted)]">Sem contratos por produto.</p> : null}
-          </div>
+          <h3 className="text-sm font-semibold text-[var(--brand-text)]">Produção por segmento</h3>
+          {[...segments].sort((a,b)=>b[1].credit-a[1].credit).map(([name,row])=><div key={name} className="mt-3 rounded-lg border p-3 text-sm"><strong>{name}</strong><p>{row.contracts} contratos · {row.active} ativos</p>{canViewValues && <p>Crédito vendido: {amount(row.credit)}</p>}</div>)}
         </section>
 
         <section className="rounded-xl border border-[var(--crm-border)] p-4">
