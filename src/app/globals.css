@@ -370,6 +370,13 @@ input:focus-visible {
 }
 
 .crm-portal-shell[data-theme="dark"] {
+  --brand-primary: #111318;
+  --brand-secondary: #181b21;
+  --brand-bg: #101216;
+  --brand-surface: #181b21;
+  --brand-text: #e8e6e1;
+  --brand-muted: #aaa59b;
+  --brand-on-primary: #f4f0e8;
   --ink: #e8e6e1;
   --surface-muted: #0f1115;
   --crm-surface: #181b21;

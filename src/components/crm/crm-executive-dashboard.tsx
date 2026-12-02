@@ -1,12 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 
 import { loadCrmExecutiveDashboard } from "@/services/crm-executive.service";
 import type { CrmScopeContext } from "@/lib/crm/scope";
 import type {
   CrmExecutiveBranch,
   CrmExecutiveDashboardData,
+  CrmExecutiveLeadMetrics,
+  CrmExecutiveLeadProduct,
   CrmExecutiveLossReason,
   CrmExecutiveMonth,
   CrmExecutiveProduct,
@@ -73,6 +76,27 @@ function mergeProducts(branches: CrmExecutiveBranch[], canViewValues: boolean) {
   return [...merged.values()].sort((a, b) =>
     b.won_count - a.won_count || b.open_count - a.open_count || a.name.localeCompare(b.name, "pt-BR"),
   );
+}
+
+function mergeLeadMetrics(branches: CrmExecutiveBranch[]): CrmExecutiveLeadMetrics {
+  const total = { total: 0, in_funnel: 0, out_of_funnel: 0, lost_count: 0, objective_known: 0, credit_known: 0, installment_known: 0, simulation_requested: 0, cazu_november: 0 };
+  const products = new Map<string, CrmExecutiveLeadProduct>();
+  for (const branch of branches) {
+    const metrics = branch.lead_metrics;
+    if (!metrics) continue;
+    for (const key of Object.keys(total) as (keyof typeof total)[]) total[key] += metrics[key] ?? 0;
+    for (const product of metrics.products ?? []) {
+      const current = products.get(product.code);
+      if (!current) {
+        products.set(product.code, { ...product });
+        continue;
+      }
+      for (const key of ["total", "in_funnel", "out_of_funnel", "lost_count", "objective_known", "objective_home", "objective_vehicle", "credit_known", "installment_known", "simulation_requested", "cazu_november"] as const) {
+        current[key] += product[key] ?? 0;
+      }
+    }
+  }
+  return { ...total, products: [...products.values()].sort((a, b) => b.total - a.total || a.name.localeCompare(b.name, "pt-BR")) };
 }
 
 function mergeReasons(branches: CrmExecutiveBranch[], canViewValues: boolean) {
@@ -159,6 +183,7 @@ function monthLabel(month: string) {
 }
 
 export function CrmExecutiveDashboard({ context }: { context: CrmScopeContext }) {
+  const router = useRouter();
   const [data, setData] = useState<CrmExecutiveDashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -175,8 +200,6 @@ export function CrmExecutiveDashboard({ context }: { context: CrmScopeContext })
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
-    setError(null);
     void loadCrmExecutiveDashboard(context.scope).then((result) => {
       if (!active) return;
       if (result.ok) setData(result.data);
@@ -184,10 +207,6 @@ export function CrmExecutiveDashboard({ context }: { context: CrmScopeContext })
       setLoading(false);
     });
     return () => { active = false; };
-  }, [context.scope]);
-
-  useEffect(() => {
-    setSelectedBranch("todas");
   }, [context.scope]);
 
   const visibleBranches = useMemo(() => {
@@ -209,6 +228,7 @@ export function CrmExecutiveDashboard({ context }: { context: CrmScopeContext })
       lostCount,
       closedCount,
       proposalCount,
+      leadMetrics: mergeLeadMetrics(visibleBranches),
       openValue: sumAmounts(visibleBranches.map((branch) => branch.open_value), canViewValues),
       wonValue: sumAmounts(visibleBranches.map((branch) => branch.won_value), canViewValues),
       winRate: closedCount ? (wonCount / closedCount) * 100 : null,
@@ -236,7 +256,7 @@ export function CrmExecutiveDashboard({ context }: { context: CrmScopeContext })
       <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
         <div>
           <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--brand-accent-dark)]">
-            Acompanhamento SLA · Comercial 360
+            Comercial 360 · funil e follow-up
           </p>
           <h2 className="mt-2 font-serif text-2xl font-semibold tracking-tight text-[var(--brand-text)] sm:text-3xl">
             {context.general ? "Visão executiva do grupo" : `Visão executiva · ${context.nome}`}
@@ -251,7 +271,11 @@ export function CrmExecutiveDashboard({ context }: { context: CrmScopeContext })
               Filial
               <select
                 className="max-w-[190px] bg-transparent text-sm outline-none"
-                onChange={(event) => setSelectedBranch(event.target.value)}
+                onChange={(event) => {
+                  const scope = event.target.value;
+                  setSelectedBranch(scope);
+                  router.push(scope === "todas" ? "/crm" : `/crm?scope=${encodeURIComponent(scope)}`);
+                }}
                 value={selectedBranch}
               >
                 <option value="todas">Todas as filiais</option>
@@ -264,7 +288,7 @@ export function CrmExecutiveDashboard({ context }: { context: CrmScopeContext })
           {canOpenCredProposalTool && (!context.general || selectedBranch === "todas" || selectedBranch === "cred") ? (
             <a
               className="inline-flex min-h-10 items-center justify-center rounded-xl bg-[var(--brand-accent)] px-4 text-sm font-semibold text-[var(--brand-on-accent)] transition hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-accent)]"
-              href="https://consorciocred360.grupocapuzzo.com.br"
+              href="https://credconsorcio360.grupocapuzzo.com.br/"
               rel="noreferrer"
               target="_blank"
             >
@@ -300,8 +324,16 @@ export function CrmExecutiveDashboard({ context }: { context: CrmScopeContext })
             <MetricCard label="Taxa de fechamento" value={totals.winRate === null ? "—" : `${totals.winRate.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`} detail={`${count(totals.wonCount)} ganhos de ${count(totals.closedCount)} oportunidades encerradas`} />
           </section>
 
+          <section aria-label="Indicadores de leads recebidos" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+            <MetricCard label="Leads recebidos" value={count(totals.leadMetrics.total)} detail="Todos os registros da central comercial neste escopo" />
+            <MetricCard label="Leads no funil" value={count(totals.leadMetrics.in_funnel)} detail="Já vinculados a uma oportunidade do CRM" accent />
+            <MetricCard label="Fora do funil" value={count(totals.leadMetrics.out_of_funnel)} detail="Aguardam encaminhamento para acompanhamento" />
+            <MetricCard label="Com objetivo informado" value={count(totals.leadMetrics.objective_known)} detail="Objetivo preenchido no formulário ou atendimento" />
+            <MetricCard label="Cazu · novembro" value={count(totals.leadMetrics.cazu_november)} detail="Leads recebidos no WhatsApp em novembro de 2026" />
+          </section>
+
           <div className="grid gap-4 xl:grid-cols-[minmax(0,1.35fr)_minmax(300px,.8fr)]">
-            <Panel title="Funil e SLA por etapa" description="Quantidade de oportunidades e valor potencial em cada fase.">
+            <Panel title="Funil do CRM por etapa" description="Quantidade de oportunidades e valor potencial em cada fase. Prazos de SLA ainda dependem de metas definidas pela empresa.">
               {totals.stages.length ? (
                 <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                   {totals.stages.map((stage) => (
@@ -399,6 +431,39 @@ export function CrmExecutiveDashboard({ context }: { context: CrmScopeContext })
             </Panel>
           </div>
 
+          <Panel title="Leads e qualificação por produto" description="Entradas, etapa no funil e objetivos de imóvel ou veículo informados no atendimento. Faixas de crédito e parcelas são texto e não entram como soma em R$.">
+            {totals.leadMetrics.products.length ? (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[700px] text-left text-xs">
+                  <thead className="text-[var(--crm-muted)]">
+                    <tr className="border-b border-[var(--crm-border)]">
+                      <th className="pb-3 pr-3 font-medium">Produto</th>
+                      <th className="px-2 pb-3 text-right font-medium">Leads</th>
+                      <th className="px-2 pb-3 text-right font-medium">No funil</th>
+                      <th className="px-2 pb-3 text-right font-medium">Imóvel</th>
+                      <th className="px-2 pb-3 text-right font-medium">Veículo</th>
+                      <th className="px-2 pb-3 text-right font-medium">Crédito informado</th>
+                      <th className="pb-3 pl-2 text-right font-medium">Perdidos</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {totals.leadMetrics.products.map((product) => (
+                      <tr className="border-b border-[var(--crm-border)] last:border-0" key={product.code}>
+                        <td className="py-3 pr-3 font-semibold text-[var(--brand-text)]">{product.name}</td>
+                        <td className="px-2 py-3 text-right text-[var(--brand-text)]">{count(product.total)}</td>
+                        <td className="px-2 py-3 text-right text-[var(--brand-text)]">{count(product.in_funnel)}<span className="block text-[var(--crm-muted)]">{count(product.out_of_funnel)} fora</span></td>
+                        <td className="px-2 py-3 text-right text-[var(--brand-text)]">{count(product.objective_home)}</td>
+                        <td className="px-2 py-3 text-right text-[var(--brand-text)]">{count(product.objective_vehicle)}</td>
+                        <td className="px-2 py-3 text-right text-[var(--brand-text)]">{count(product.credit_known)}<span className="block text-[var(--crm-muted)]">parcela: {count(product.installment_known)}</span></td>
+                        <td className="pl-2 py-3 text-right text-[var(--brand-text)]">{count(product.lost_count)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : <EmptyState message="Ainda não há leads classificados por produto neste escopo." />}
+          </Panel>
+
           {servopa ? <ServopaPanel metric={servopa} monthlyAverage={monthlySalesAverage} canViewValues={data?.can_view_values ?? false} /> : null}
 
           <p className="text-right text-[11px] text-[var(--crm-muted)]">
@@ -470,19 +535,18 @@ function ServopaPanel({
 
         <section className="rounded-xl border border-[var(--crm-border)] p-4">
           <h3 className="text-sm font-semibold text-[var(--brand-text)]">Inadimplência atual</h3>
-          <p className="mt-1 text-xs text-[var(--crm-muted)]">Posição vigente na lista Servopa, cruzada com os contratos ativos.</p>
+          <p className="mt-1 text-xs text-[var(--crm-muted)]">Posição atual indicada pela lista de inadimplentes da Servopa.</p>
           {delinquency ? (
             <div className="mt-4 grid grid-cols-2 gap-2">
               <MiniMetric label="Clientes" value={count(delinquency.clients)} />
               <MiniMetric label="Contratos" value={count(delinquency.contracts)} />
               <MiniMetric label="Em atraso" value={amount(delinquency.overdue_value)} />
               <MiniMetric label="Parcelas" value={count(delinquency.overdue_installments)} />
+              <MiniMetric label="Fora da lista ativa" value={count(delinquency.history_contracts ?? 0)} />
             </div>
           ) : null}
           <div className="mt-4 rounded-lg bg-[var(--brand-bg)] p-3 text-xs leading-5 text-[var(--crm-muted)]">
-            {delinquency?.history_available
-              ? "Histórico de regularização disponível."
-              : delinquency?.history_reason ?? "Histórico de regularização indisponível na fonte atual."}
+            {delinquency?.history_reason ?? "A ausência na lista atual não confirma regularização; a fonte não oferece histórico estruturado de pagamentos."}
           </div>
         </section>
       </div>

@@ -138,6 +138,7 @@ export async function createCrmTask(input: {
   tipo?: string;
   prioridade?: string;
   prazoEm?: string;
+  responsavelUsuarioId?: string;
 }, scope = "geral") {
   const payload: Record<string, Json> = {
     oportunidade_id: input.oportunidadeId,
@@ -160,6 +161,10 @@ export async function createCrmTask(input: {
 
   if (input.prazoEm) {
     payload.prazo_em = input.prazoEm;
+  }
+
+  if (input.responsavelUsuarioId) {
+    payload.responsavel_usuario_id = input.responsavelUsuarioId;
   }
 
   const result = await callCrmRpc(

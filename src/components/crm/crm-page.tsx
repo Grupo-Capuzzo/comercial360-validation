@@ -68,6 +68,43 @@ function toDateTimeLocal(value: string | null | undefined) {
   )}:${pad(date.getMinutes())}`;
 }
 
+type TaskDueState = "atrasada" | "hoje" | "agendada" | "sem_prazo" | "concluida";
+type TaskQueueFilter = "pendentes" | "atrasadas" | "hoje" | "sem_prazo" | "concluidas";
+
+function isCompletedCrmTask(task: Pick<CrmTaskRow, "status">) {
+  const normalized = task.status
+    .toLocaleLowerCase("pt-BR")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+
+  return ["concluida", "completed", "done"].includes(normalized);
+}
+
+function dateKeyInSaoPaulo(value: Date) {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    day: "2-digit",
+    month: "2-digit",
+    timeZone: "America/Sao_Paulo",
+    year: "numeric",
+  }).formatToParts(value);
+  const part = (type: string) => parts.find((item) => item.type === type)?.value ?? "";
+
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
+function getTaskDueState(task: CrmTaskRow, now: number): TaskDueState {
+  if (isCompletedCrmTask(task)) return "concluida";
+  if (!task.prazo_em) return "sem_prazo";
+
+  const dueAt = new Date(task.prazo_em);
+  if (!Number.isFinite(dueAt.getTime())) return "sem_prazo";
+  if (dueAt.getTime() < now) return "atrasada";
+
+  return dateKeyInSaoPaulo(dueAt) === dateKeyInSaoPaulo(new Date(now))
+    ? "hoje"
+    : "agendada";
+}
+
 export function CrmPage() {
   const scope = useCrmScope();
   const { can_write, can_delete } = useCrmPermissions();
@@ -81,6 +118,7 @@ export function CrmPage() {
     CrmOpportunityRow[]
   >([]);
   const [tasks, setTasks] = useState<CrmTaskRow[]>([]);
+  const [queueNow, setQueueNow] = useState(() => Date.now());
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -107,6 +145,11 @@ export function CrmPage() {
   const [query, setQuery] = useState("");
   const [product, setProduct] = useState("todos");
   const [responsible, setResponsible] = useState("todos");
+  const [taskFilter, setTaskFilter] = useState<TaskQueueFilter>("pendentes");
+  const [taskQuery, setTaskQuery] = useState("");
+  const [taskResponsible, setTaskResponsible] = useState("todos");
+  const [taskVisibleLimit, setTaskVisibleLimit] = useState(20);
+  const [showAllFollowUps, setShowAllFollowUps] = useState(false);
 
   const refresh = useCallback(async () => {
     const result = await loadCrmScoped(scope);
@@ -125,6 +168,11 @@ export function CrmPage() {
 
     return true;
   }, [scope]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setQueueNow(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -282,12 +330,79 @@ export function CrmPage() {
   const pendingTasks = useMemo(
     () =>
       tasks.filter(
-        (item) =>
-          item.status !== "concluida" &&
-          item.status !== "concluído",
+        (item) => !isCompletedCrmTask(item),
       ).length,
     [tasks],
   );
+
+  const taskQueueCounts = useMemo(() => {
+    const counts = { pendentes: 0, atrasadas: 0, hoje: 0, sem_prazo: 0, concluidas: 0 };
+
+    for (const task of tasks) {
+      const state = getTaskDueState(task, queueNow);
+      if (state === "concluida") counts.concluidas += 1;
+      else {
+        counts.pendentes += 1;
+        if (state === "atrasada") counts.atrasadas += 1;
+        if (state === "hoje") counts.hoje += 1;
+        if (state === "sem_prazo") counts.sem_prazo += 1;
+      }
+    }
+
+    return counts;
+  }, [tasks, queueNow]);
+
+  const taskResponsibleOptions = useMemo(
+    () => Array.from(new Set(tasks.map((task) => task.responsavel_nome).filter((value): value is string => Boolean(value))))
+      .sort((a, b) => a.localeCompare(b, "pt-BR")),
+    [tasks],
+  );
+
+  const visibleTasks = useMemo(() => {
+    const search = taskQuery.trim().toLocaleLowerCase("pt-BR");
+
+    return tasks.filter((task) => {
+      const dueState = getTaskDueState(task, queueNow);
+      const matchesFilter =
+        taskFilter === "pendentes" ? dueState !== "concluida" :
+        taskFilter === "concluidas" ? dueState === "concluida" :
+        taskFilter === "atrasadas" ? dueState === "atrasada" :
+        taskFilter === "hoje" ? dueState === "hoje" :
+        dueState === "sem_prazo";
+      const haystack = [task.titulo, task.descricao, task.nome_cliente, task.responsavel_nome]
+        .filter(Boolean)
+        .join(" ")
+        .toLocaleLowerCase("pt-BR");
+
+      return matchesFilter && (!search || haystack.includes(search)) &&
+        (taskResponsible === "todos" || task.responsavel_nome === taskResponsible);
+    });
+  }, [tasks, taskFilter, taskQuery, taskResponsible, queueNow]);
+
+  const opportunitiesWithoutPendingTask = useMemo(() => {
+    const opportunitiesWithTask = new Set(
+      tasks
+        .filter((task) => !isCompletedCrmTask(task) && task.oportunidade_id)
+        .map((task) => task.oportunidade_id as string),
+    );
+
+    return filteredOpportunities
+      .filter((opportunity) => opportunity.etapa_tipo === "aberta" && !opportunitiesWithTask.has(opportunity.oportunidade_id))
+      .sort((a, b) => {
+        const aDue = a.proxima_acao_em ? Date.parse(a.proxima_acao_em) : Number.NaN;
+        const bDue = b.proxima_acao_em ? Date.parse(b.proxima_acao_em) : Number.NaN;
+        const aGroup = !Number.isFinite(aDue) ? 0 : aDue <= queueNow ? 1 : 2;
+        const bGroup = !Number.isFinite(bDue) ? 0 : bDue <= queueNow ? 1 : 2;
+
+        if (aGroup !== bGroup) return aGroup - bGroup;
+        if (aGroup === 1 && aDue !== bDue) return aDue - bDue;
+        return b.atualizado_em.localeCompare(a.atualizado_em);
+      });
+  }, [filteredOpportunities, tasks, queueNow]);
+
+  const followUpItemsToShow = showAllFollowUps
+    ? opportunitiesWithoutPendingTask
+    : opportunitiesWithoutPendingTask.slice(0, 6);
 
   async function handleMoveOpportunity(
     opportunity: CrmOpportunityRow,
@@ -531,6 +646,9 @@ export function CrmPage() {
               "normal",
           ),
 
+          responsavelUsuarioId:
+            opportunity.responsavel_usuario_id ?? undefined,
+
           prazoEm: deadline
             ? new Date(
                 deadline,
@@ -570,10 +688,7 @@ export function CrmPage() {
   async function handleCompleteTask(
     task: CrmTaskRow,
   ) {
-    if (
-      completingTaskId ||
-      task.status === "concluida"
-    ) {
+    if (completingTaskId || isCompletedCrmTask(task)) {
       return;
     }
 
@@ -616,7 +731,7 @@ export function CrmPage() {
   }
 
   async function handleDeleteTask(task: CrmTaskRow) {
-    const completed = task.status === "concluida" || task.status === "concluído";
+    const completed = isCompletedCrmTask(task);
     if (!can_delete || completed || deletingTaskId) return;
     if (!window.confirm(`Excluir a tarefa "${task.titulo}"? Esta ação não pode ser desfeita.`)) return;
 
@@ -816,6 +931,57 @@ export function CrmPage() {
         </div>
       </section>
 
+      {!loading ? (
+        <section className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 shadow-sm sm:p-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-amber-800">
+                Acompanhamento comercial
+              </p>
+              <h2 className="mt-1 text-lg font-semibold text-[var(--navy)]">
+                Oportunidades sem tarefa de follow-up
+              </h2>
+              <p className="mt-1 max-w-3xl text-sm text-slate-600">
+                Leads encaminhados ao CRM aparecem aqui até terem uma tarefa pendente. Agende uma data combinada com o cliente; prazos de SLA por etapa ainda precisam ser definidos pela empresa.
+              </p>
+            </div>
+            <span className="rounded-full bg-white px-3 py-1.5 text-sm font-semibold text-amber-900 ring-1 ring-amber-200">
+              {opportunitiesWithoutPendingTask.length.toLocaleString("pt-BR")} para organizar
+            </span>
+          </div>
+
+          {followUpItemsToShow.length === 0 ? (
+            <p className="mt-4 rounded-xl bg-white/80 p-4 text-sm text-slate-600">
+              Nenhuma oportunidade aberta sem tarefa neste filtro.
+            </p>
+          ) : (
+            <div className="mt-4 grid gap-3 xl:grid-cols-2">
+              {followUpItemsToShow.map((opportunity) => (
+                <FollowUpQueueItem
+                  canWrite={can_write && opportunity.classificacao !== "pendente"}
+                  creating={creatingTaskOpportunityId === opportunity.oportunidade_id}
+                  disabled={Boolean(movingOpportunityId || savingOpportunityId || creatingTaskOpportunityId)}
+                  key={opportunity.oportunidade_id}
+                  now={queueNow}
+                  onCreateTask={handleCreateTask}
+                  opportunity={opportunity}
+                />
+              ))}
+            </div>
+          )}
+
+          {opportunitiesWithoutPendingTask.length > 6 ? (
+            <button
+              className="mt-4 rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+              onClick={() => setShowAllFollowUps((value) => !value)}
+              type="button"
+            >
+              {showAllFollowUps ? "Mostrar menos" : `Ver todas (${opportunitiesWithoutPendingTask.length})`}
+            </button>
+          ) : null}
+        </section>
+      ) : null}
+
       {loading ? (
         <section className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
           Carregando CRM...
@@ -947,29 +1113,85 @@ export function CrmPage() {
       <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="border-b border-slate-200 px-5 py-4">
           <h2 className="font-serif text-xl font-semibold text-[var(--navy)]">
-            Próximas tarefas
+            Fila de tarefas
           </h2>
 
           <p className="mt-1 text-sm text-slate-500">
-            Ações pendentes vinculadas à
-            operação comercial.
+            Prazos e status dos follow-ups vinculados às oportunidades.
           </p>
+
+          <div className="mt-4 grid gap-2 sm:grid-cols-2">
+            <input
+              className="input"
+              onChange={(event) => setTaskQuery(event.target.value)}
+              placeholder="Buscar tarefa, contato ou responsável..."
+              type="search"
+              value={taskQuery}
+            />
+            <select
+              className="input"
+              onChange={(event) => setTaskResponsible(event.target.value)}
+              value={taskResponsible}
+            >
+              <option value="todos">Todos os responsáveis</option>
+              {taskResponsibleOptions.map((item) => (
+                <option key={item} value={item}>{item}</option>
+              ))}
+            </select>
+          </div>
+
+          <div aria-label="Filtrar tarefas por prazo e status" className="mt-3 flex flex-wrap gap-2" role="group">
+            {([
+              ["pendentes", "Pendentes", taskQueueCounts.pendentes],
+              ["atrasadas", "Atrasadas", taskQueueCounts.atrasadas],
+              ["hoje", "Hoje", taskQueueCounts.hoje],
+              ["sem_prazo", "Sem prazo", taskQueueCounts.sem_prazo],
+              ["concluidas", "Concluídas", taskQueueCounts.concluidas],
+            ] as const).map(([key, label, count]) => (
+              <button
+                aria-pressed={taskFilter === key}
+                className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${taskFilter === key ? "bg-[var(--navy)] text-white" : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50"}`}
+                key={key}
+                onClick={() => {
+                  setTaskFilter(key);
+                  setTaskVisibleLimit(20);
+                }}
+                type="button"
+              >
+                {label} ({count})
+              </button>
+            ))}
+          </div>
         </div>
 
-        {tasks.length === 0 ? (
+        {visibleTasks.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500">
-            Nenhuma tarefa registrada.
+            {tasks.length === 0
+              ? "Nenhuma tarefa registrada."
+              : "Nenhuma tarefa corresponde a este filtro."}
           </div>
         ) : (
-          <div className="divide-y divide-slate-100">
-            {tasks
-              .slice(0, 20)
+          <>
+            <div className="divide-y divide-slate-100">
+            {visibleTasks
+              .slice(0, taskVisibleLimit)
               .map((task) => {
-                const completed =
-                  task.status ===
-                    "concluida" ||
-                  task.status ===
-                    "concluído";
+                const completed = isCompletedCrmTask(task);
+                const dueState = getTaskDueState(task, queueNow);
+                const dueStateLabel = {
+                  atrasada: "Atrasada",
+                  hoje: "Para hoje",
+                  agendada: "Agendada",
+                  sem_prazo: "Sem prazo",
+                  concluida: "Concluída",
+                }[dueState];
+                const dueStateStyle = {
+                  atrasada: "bg-rose-50 text-rose-700",
+                  hoje: "bg-amber-50 text-amber-800",
+                  agendada: "bg-blue-50 text-blue-700",
+                  sem_prazo: "bg-slate-100 text-slate-600",
+                  concluida: "bg-emerald-50 text-emerald-700",
+                }[dueState];
 
                 return (
                   <div
@@ -1017,7 +1239,10 @@ export function CrmPage() {
                     </div>
 
                     <div className="flex flex-col gap-2 sm:items-end">
-                      <p className="text-xs font-semibold text-slate-600">
+                      <span className={`inline-flex w-fit rounded-full px-2.5 py-1 text-[11px] font-semibold ${dueStateStyle}`}>
+                        {dueStateLabel}
+                      </span>
+                      <p className={`text-xs font-semibold ${dueState === "atrasada" ? "text-rose-700" : "text-slate-600"}`}>
                         {task.prazo_em
                           ? formatDateTime(
                               task.prazo_em,
@@ -1062,7 +1287,19 @@ export function CrmPage() {
                   </div>
                 );
               })}
-          </div>
+            </div>
+            {visibleTasks.length > taskVisibleLimit ? (
+              <div className="border-t border-slate-100 p-4 text-center">
+                <button
+                  className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  onClick={() => setTaskVisibleLimit((limit) => limit + 20)}
+                  type="button"
+                >
+                  Carregar mais tarefas ({visibleTasks.length - taskVisibleLimit} restantes)
+                </button>
+              </div>
+            ) : null}
+          </>
         )}
       </section>
 
@@ -1087,6 +1324,98 @@ export function CrmPage() {
         }
       `}</style>
     </div>
+  );
+}
+
+function FollowUpQueueItem({
+  opportunity,
+  now,
+  canWrite,
+  creating,
+  disabled,
+  onCreateTask,
+}: {
+  opportunity: CrmOpportunityRow;
+  now: number;
+  canWrite: boolean;
+  creating: boolean;
+  disabled: boolean;
+  onCreateTask: (
+    opportunity: CrmOpportunityRow,
+    event: FormEvent<HTMLFormElement>,
+  ) => Promise<void>;
+}) {
+  const displayName = opportunity.nome_cliente || opportunity.nome_prospect || "Prospect sem nome";
+  const plannedAt = opportunity.proxima_acao_em ? Date.parse(opportunity.proxima_acao_em) : Number.NaN;
+  const overdue = Number.isFinite(plannedAt) && plannedAt < now;
+  const statusLabel = !Number.isFinite(plannedAt)
+    ? "Sem prazo de follow-up"
+    : overdue
+      ? "Ação vencida; tarefa não registrada"
+      : "Ação prevista; tarefa não registrada";
+
+  return (
+    <article className="rounded-xl border border-amber-200 bg-white p-4 shadow-sm">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--gold-dark)]">
+            {opportunity.produto_nome || "Produto não informado"} · {opportunity.etapa_nome}
+          </p>
+          <h3 className="mt-1 text-sm font-semibold text-slate-800">{opportunity.titulo}</h3>
+          <p className="mt-1 text-xs text-slate-500">
+            {displayName} · {opportunity.responsavel_nome || "Sem responsável definido"} · {formatCurrency(opportunity.valor_potencial)}
+          </p>
+        </div>
+        <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${overdue ? "bg-rose-50 text-rose-700" : "bg-amber-50 text-amber-800"}`}>
+          {statusLabel}
+        </span>
+      </div>
+
+      {opportunity.proxima_acao ? (
+        <p className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-xs leading-5 text-slate-600">
+          Próxima ação cadastrada: {opportunity.proxima_acao}
+          {opportunity.proxima_acao_em ? ` · ${formatDateTime(opportunity.proxima_acao_em)}` : ""}
+        </p>
+      ) : null}
+
+      {canWrite ? (
+        <form
+          className="mt-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_220px_auto] sm:items-end"
+          onSubmit={(event) => void onCreateTask(opportunity, event)}
+        >
+          <label className="block text-[11px] font-medium text-slate-600">
+            Ação de follow-up
+            <input
+              className="input mt-1"
+              defaultValue={opportunity.proxima_acao || `Retornar contato com ${displayName}`}
+              maxLength={180}
+              name="titulo"
+              required
+            />
+          </label>
+          <label className="block text-[11px] font-medium text-slate-600">
+            Data e hora combinadas
+            <input
+              className="input mt-1"
+              defaultValue={toDateTimeLocal(opportunity.proxima_acao_em)}
+              min={toDateTimeLocal(new Date(now).toISOString())}
+              name="prazo_em"
+              required
+              type="datetime-local"
+            />
+          </label>
+          <button
+            className="h-11 rounded-lg bg-[var(--navy)] px-4 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={disabled}
+            type="submit"
+          >
+            {creating ? "Agendando..." : "Agendar retorno"}
+          </button>
+        </form>
+      ) : (
+        <p className="mt-3 text-xs text-slate-500">Aguardando agendamento por um usuário com permissão de edição.</p>
+      )}
+    </article>
   );
 }
 
@@ -1449,8 +1778,8 @@ function OpportunityCard({
           </CardField>
 
           <p className="text-[10px] leading-4 text-slate-500">
-            Responsável padrão: usuário
-            autenticado no portal.
+            Responsável padrão: responsável
+            da oportunidade; se não houver, o usuário autenticado no portal.
           </p>
 
           <button
