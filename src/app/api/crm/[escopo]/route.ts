@@ -4,9 +4,11 @@ import { readKinds, actions, parsePage, validScope, type ReadKind } from "@/lib/
 import { readJson } from "@/lib/commercial/http";
 
 const headers = { "Cache-Control": "private, no-store", Vary: "Cookie" };
+const requestErrors = new Set(["origin_not_configured", "origin_config_invalid", "origin_denied", "json_required", "body_required", "body_too_large", "invalid_body"]);
 function failure(error: unknown) {
-  const status = error instanceof PortalError ? error.status : 400;
-  return Response.json({ code: error instanceof PortalError ? error.code : "invalid_request" }, { status, headers });
+  if (error instanceof PortalError) return Response.json({ code: error.code }, { status: error.status, headers });
+  const code = error instanceof Error && requestErrors.has(error.message) ? error.message : "crm_scope_unavailable";
+  return Response.json({ code }, { status: requestErrors.has(code) ? 400 : 503, headers });
 }
 type Context = { params: Promise<{ escopo: string }> };
 export async function GET(request: Request, { params }: Context) {
@@ -38,7 +40,10 @@ export async function POST(request: Request, { params }: Context) {
   try {
     const { escopo } = await params;
     if (!validScope(escopo)) throw new PortalError(403, "crm_scope_forbidden");
-    const body = await readJson(request);
+    const publicOrigin = process.env.NODE_ENV === "production"
+      ? "https://portal.grupocapuzzo.com.br"
+      : process.env.COMMERCIAL_PUBLIC_ORIGIN;
+    const body = await readJson(request, publicOrigin);
     if (!actions.some(action => action === body.action) || !body.payload || typeof body.payload !== "object" || Array.isArray(body.payload)) throw new PortalError(400, "invalid_action");
     const { db, context } = await requireCrmScope(escopo, { includeContext: false });
     if (context && (!context.mapped || !context.can_write)) {

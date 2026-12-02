@@ -1,10 +1,10 @@
 import { parseContact, rule } from "./journey";
 
 export const noStore = { "Cache-Control": "private, no-store" };
-export async function readJson(request: Request): Promise<Record<string,unknown>> {
+export async function readJson(request: Request, publicOrigin?: string): Promise<Record<string,unknown>> {
   // Next/reverse proxies may reconstruct an internal URL. Never trust forwarded
   // headers to define the allowed external origin for an authenticated mutation.
-  const configured=process.env.COMMERCIAL_PUBLIC_ORIGIN;
+  const configured=publicOrigin ?? process.env.COMMERCIAL_PUBLIC_ORIGIN;
   rule(process.env.NODE_ENV!=="production" || configured,"origin_not_configured");
   let expected=new URL(request.url).origin;
   if(configured) {
