@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 import { useCrmScope } from "@/components/crm/scope-context";
 
 import { useEffect, useMemo, useState } from "react";
@@ -100,8 +100,18 @@ export function ProductsPage() {
         <Metric label="Produtos" value={products.length} />
         <Metric label="Vínculos totais" value={totalLinks} />
         <Metric label="Vínculos ativos" value={activeLinks} />
-        <Metric label="Clientes vinculados" value={distinctClients} />
+        <Metric label="Clientes por produto" value={distinctClients} />
       </section>
+
+      <p className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs leading-5 text-slate-600">
+        Cada vínculo representa uma associação entre um cliente e um produto.
+        Vínculos totais somam todos os status; vínculos ativos contam apenas
+        associações ativas. A mesma pessoa pode ter mais de um vínculo. O
+        indicador de clientes soma os clientes distintos de cada produto, então
+        uma pessoa ligada a vários produtos pode aparecer mais de uma vez. Esses
+        totais consideram todo o escopo atual e não mudam com a busca ou o filtro
+        de categoria.
+      </p>
 
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="flex flex-col gap-3 border-b border-slate-200 p-4 sm:flex-row">
