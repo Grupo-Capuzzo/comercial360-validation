@@ -126,17 +126,22 @@ export function PortalCrmShell({
     : company
       ? "/portal/logos/" + company.logo
       : null;
+  const darkTheme = useSyncExternalStore(
+    subscribeToPortalTheme,
+    readPortalTheme,
+    getServerPortalTheme,
+  );
   const themeStyle: BrandStyle = {
-    "--brand-primary": theme.primary,
-    "--brand-secondary": theme.secondary,
+    "--brand-primary": darkTheme ? "#111318" : theme.primary,
+    "--brand-secondary": darkTheme ? "#181b21" : theme.secondary,
     "--brand-accent": theme.accent,
-    "--brand-accent-dark": theme.accent_dark,
-    "--brand-on-primary": theme.on_primary,
+    "--brand-accent-dark": darkTheme ? theme.accent : theme.accent_dark,
+    "--brand-on-primary": darkTheme ? "#f4f0e8" : theme.on_primary,
     "--brand-on-accent": theme.on_accent,
-    "--brand-bg": theme.bg,
-    "--brand-surface": theme.surface,
-    "--brand-text": theme.text,
-    "--brand-muted": theme.muted,
+    "--brand-bg": darkTheme ? "#0f1115" : theme.bg,
+    "--brand-surface": darkTheme ? "#181b21" : theme.surface,
+    "--brand-text": darkTheme ? "#e8e6e1" : theme.text,
+    "--brand-muted": darkTheme ? "#aaa59b" : theme.muted,
     "--brand-font-head":
       (theme.font_head === "Nunito"
         ? "var(--font-nunito)"
@@ -144,12 +149,6 @@ export function PortalCrmShell({
           ? "var(--font-montserrat)"
           : "var(--font-poppins)") + ", 'Segoe UI', sans-serif",
   };
-
-  const darkTheme = useSyncExternalStore(
-    subscribeToPortalTheme,
-    readPortalTheme,
-    getServerPortalTheme,
-  );
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [account, setAccount] = useState<Account | null>(null);
 
