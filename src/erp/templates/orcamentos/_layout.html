@@ -122,6 +122,7 @@
     <div class="side-title">Orçamentos</div>
     <a class="side-link {{ 'on' if orc_ativo == 'quadro' }}" href="{{ url_for('orcamentos.quadro', slug=empresa.slug) }}">{{ ic('grid_view') }}Quadro</a>
     <a class="side-link {{ 'on' if orc_ativo == 'lista' }}" href="{{ url_for('orcamentos.lista', slug=empresa.slug) }}">{{ ic('checklist') }}Lista</a>
+    <a class="side-link {{ 'on' if orc_ativo == 'solicitacoes' }}" href="/erp/orcamentos/solicitacoes">{{ ic('inbox') }}Solicitações externas</a>
     <div class="side-sep"></div>
     <div class="side-title">Módulos</div>
     {% for m in modulos %}<a class="side-link" href="{{ url_for('portal_modulo', slug=empresa.slug, modulo_id=m.id) }}">{{ ic(m.icone) }}{{ m.nome }}</a>{% endfor %}

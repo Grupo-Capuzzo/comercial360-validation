@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer">
+<title>Acompanhar orçamento</title><style>
+body{margin:0;padding:24px;background:#f3f4f1;color:#222;font:16px system-ui}.wrap{max-width:900px;margin:auto}.box,.card{background:#fff;border-radius:16px;padding:20px;margin:0 0 14px;box-shadow:0 3px 16px #10180d0d}h1{margin:0 0 8px}h2{font-size:1.15rem;margin:0 0 8px}p{white-space:pre-wrap;line-height:1.5;color:#4f574e}.muted{color:#687065;font-size:.86rem}.badge{display:inline-block;background:#ece8dd;color:#51472f;border-radius:99px;padding:5px 10px;font-size:.82rem;font-weight:700;margin:6px 5px 6px 0}button{border:1px solid #cfd4cc;background:#fff;border-radius:99px;padding:8px 12px;margin:5px;cursor:pointer;font:inherit}.error{color:#842d2d;background:#fff1ef;padding:12px;border-radius:8px}
+</style></head><body><main class="wrap"><section class="box"><h1>Acompanhamento privado</h1><p class="muted">Este link mostra somente as solicitações deste envio. A equipe publica aqui etapas, respostas e arquivos liberados.</p></section><div id="state" class="box">Carregando solicitações…</div><div id="items"></div></main>
+<script>
+const api='/auth/contrato/orcamentos/acompanhar';
+const token=decodeURIComponent(location.hash.slice(1));
+history.replaceState(null,'',location.pathname);
+const state=document.getElementById('state'), items=document.getElementById('items');
+function el(tag,text,className){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(className)n.className=className;return n}
+async function load(){
+  if(!/^[0-9a-f]{64}$/i.test(token)){state.textContent='Link inválido ou expirado.';state.className='box error';return}
+  try{
+    const r=await fetch(api+'/dados',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',referrerPolicy:'no-referrer',body:JSON.stringify({token})});
+    const data=await r.json();if(!r.ok)throw new Error(data.erro||'Link inválido ou expirado.');
+    state.replaceChildren(el('p',data.solicitacoes.length+' solicitação(ões) neste envio.'));
+    if(data.whatsapp_ativo){
+      const stop=el('button','Parar avisos por WhatsApp');stop.type='button';
+      stop.addEventListener('click',async()=>{if(!confirm('Parar futuras atualizações deste envio por WhatsApp?'))return;
+        const result=await fetch(api+'/whatsapp-optout',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',referrerPolicy:'no-referrer',body:JSON.stringify({token})});
+        if(result.ok){stop.disabled=true;stop.textContent='Avisos por WhatsApp desativados';}
+      });state.append(stop);
+    } else state.append(el('p','Os avisos por WhatsApp deste envio estão desativados.','muted'));
+    items.replaceChildren();
+    for(const s of data.solicitacoes){
+      const card=el('section',undefined,'card');card.append(el('h2',s.obra));
+      card.append(el('span',s.etapa,'badge'),el('span','Data desejada: '+s.prazo,'badge'),el('span','Urgência: '+s.urgencia,'badge'));
+      for(const ev of s.eventos||[]){const p=el('p',ev.texto+' · '+ev.criado_em);card.append(p)}
+      if(s.resposta){card.append(el('h3','Resposta da equipe'),el('p',s.resposta))}
+      for(const file of s.arquivos||[]){
+        const b=el('button','Baixar '+file.nome);b.type='button';b.addEventListener('click',()=>download(file));card.append(b);
+      }
+      items.append(card);
+    }
+    if(!data.solicitacoes.length)state.textContent='Não há solicitações neste link.';
+  }catch(e){state.textContent=e.message||'Não foi possível carregar o acompanhamento.';state.className='box error'}
+}
+async function download(file){
+  const r=await fetch(api+'/arquivo',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',referrerPolicy:'no-referrer',body:JSON.stringify({token,arquivo_id:file.id})});
+  if(!r.ok){alert('Não foi possível baixar este arquivo.');return}
+  const a=document.createElement('a'),url=URL.createObjectURL(await r.blob());a.href=url;a.download=file.nome;a.click();URL.revokeObjectURL(url);
+}
+load();
+</script></body></html>

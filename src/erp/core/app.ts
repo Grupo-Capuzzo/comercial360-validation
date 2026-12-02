@@ -267,6 +267,7 @@ export function makeResponse(v: any): Resposta { return paraResposta(v); }
 
 const PAGINA_ERRO: Record<number, [string, string]> = {
   400: ["Bad Request", "The browser (or proxy) sent a request that this server could not understand."],
+  413: ["Payload Too Large", "The request exceeds the technical upload limit."],
   403: ["Forbidden", "You don't have the permission to access the requested resource. It is either read-protected or not readable by the server."],
   404: ["Not Found", "The requested URL was not found on the server. If you entered the URL manually please check your spelling and try again."],
   405: ["Method Not Allowed", "The method is not allowed for the requested URL."],
@@ -290,7 +291,10 @@ export interface OpcoesDespacho { usuarioTeste?: string }
 export async function despachar(r: Request, preparar?: (req: Req) => Promise<void> | void): Promise<Response> {
   const t0 = performance.now();
   const req = await Req.deRequest(r);
-  const mont = montagens.find(([, e]) => req.path === e || req.path.startsWith(e + "/"));
+  // Montagens públicas podem ter prefixos aninhados (ex.: /auth/contrato e
+  // /auth/contrato/orcamentos); sempre usa a correspondência mais específica.
+  const mont = [...montagens].sort((a, b) => b[1].length - a[1].length)
+    .find(([, e]) => req.path === e || req.path.startsWith(e + "/"));
   if (mont) req.rota = mont[0] + req.path.slice(mont[1].length);
   const sessao = Sessao.ler(req.cookies.get(Sessao.nomeCookie));
   const diagnostico = diagnosticoAssessoria(req.rota);
@@ -298,6 +302,7 @@ export async function despachar(r: Request, preparar?: (req: Req) => Promise<voi
     diagnostico?.etapa("handler.inicio");
     let resp: Resposta;
     try {
+      if (req.bodyTooLarge) throw new HttpErro(413, "Requisição excede o limite técnico.");
       if (preparar) await preparar(req);
       let m = casar(req);
       // O Next.js tira a barra final das URLs (/x/ → /x). As regras do Flask com barra final

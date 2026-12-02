@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer">
+  <title>Solicitar orçamento · Ether Nexus</title>
+  <style>
+    :root{font-family:Inter,system-ui,-apple-system,Segoe UI,sans-serif;color:#232520;background:#f3f4f1}
+    *{box-sizing:border-box}body{margin:0;padding:24px}.wrap{max-width:900px;margin:auto}
+    header,.card,.contact,.notice{background:white;border-radius:18px;padding:22px;margin:0 0 16px;box-shadow:0 3px 16px #10180d0d}
+    h1{margin:0 0 8px;font-size:1.8rem}h2{font-size:1.1rem;margin:0 0 18px}p{color:#60675d;line-height:1.5}
+    label{font-weight:650;font-size:.9rem;display:block;margin:14px 0 6px}
+    input,select,textarea{font:inherit;width:100%;padding:11px 12px;border:1px solid #cfd4cc;border-radius:9px;background:white;color:inherit}
+    textarea{resize:vertical;min-height:98px}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px}
+    .choices{display:flex;flex-wrap:wrap;gap:8px}.choice{border:1px solid #d8ddd4;border-radius:99px;padding:7px 10px;display:flex;gap:7px;align-items:center;font-size:.85rem}
+    .choice input{width:auto;margin:0}.row{display:flex;gap:10px;align-items:center;justify-content:space-between}
+    .btn{border:0;border-radius:999px;background:#9b7b35;color:#fff;padding:12px 18px;font:inherit;font-weight:700;cursor:pointer}
+    .btn.secondary{background:white;color:#32372e;border:1px solid #cfd4cc}.remove{background:#f5eeee;color:#842d2d}
+    .error{border-left:4px solid #b13c34;color:#742722;background:#fff3f1;padding:12px 14px;border-radius:8px;margin:12px 0}
+    .muted{font-size:.82rem;color:#687065}.hidden{display:none!important}.trap{position:absolute;left:-10000px}
+    @media(max-width:650px){body{padding:12px}.grid{grid-template-columns:1fr}.row{align-items:stretch;flex-direction:column}header,.card,.contact{padding:16px}}
+  </style>
+</head>
+<body><main class="wrap">
+  <header>
+    <h1>Solicitação de orçamento</h1>
+    <p>Preencha seus dados de contato e descreva cada pedido. Você pode enviar mais de uma solicitação no mesmo envio e receberá um link privado para acompanhar todas elas.</p>
+  </header>
+  {% if erro %}<div class="error" role="alert">{{ erro }}</div>{% endif %}
+  <form method="post" enctype="multipart/form-data" action="/auth/contrato/orcamentos/enviar" id="form-publico">
+    <input type="hidden" name="form_started" id="form-started">
+    <div class="trap" aria-hidden="true"><label>Website<input name="website" tabindex="-1" autocomplete="off"></label></div>
+    <section class="contact">
+      <h2>Seus dados</h2>
+      <div class="grid">
+        <div><label for="contato_nome">Nome *</label><input id="contato_nome" name="contato_nome" required autocomplete="name"></div>
+        <div><label for="contato_telefone">Telefone com DDD *</label><input id="contato_telefone" name="contato_telefone" required inputmode="tel" autocomplete="tel" placeholder="(11) 99999-9999"></div>
+        <div><label for="contato_email">E-mail *</label><input id="contato_email" name="contato_email" type="email" required autocomplete="email"></div>
+      </div>
+      <label class="choice" style="display:inline-flex;margin-top:14px"><input type="checkbox" name="whatsapp_opt_in" value="1"> Quero receber atualizações sobre este orçamento pelo WhatsApp (opcional). Posso cancelar a qualquer momento.</label>
+    </section>
+    <div id="cartoes"></div>
+    <div class="row" style="margin:14px 0 24px">
+      <button type="button" class="btn secondary" id="add-card">＋ Adicionar outra solicitação</button>
+      <button type="submit" class="btn">Enviar solicitações</button>
+    </div>
+    <p class="muted">Os arquivos ficam privados. A equipe decide quais arquivos e anotações serão liberados no acompanhamento. Limite técnico por arquivo: 15 MB; capacidade total de anexos por envio: 48 MB.</p>
+  </form>
+  <template id="card-template">
+    <section class="card request-card">
+      <div class="row"><h2>Solicitação <span class="card-number"></span></h2><button type="button" class="btn remove remove-card">Remover</button></div>
+      <div class="grid">
+        <div>
+          <label>Obra *</label>
+          <select name="obra___i__" class="work" required>
+            <option value="">Selecione</option>{% for value, label in obras %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+          </select>
+          <div class="work-other hidden"><label>Especifique a obra *</label><input name="obra_outro___i__" class="work-other-input"></div>
+        </div>
+        <div class="floors-wrap hidden">
+          <label>Andares · Ether Nexus *</label>
+          <div class="choices">{% for andar in andares %}<label class="choice"><input type="checkbox" name="andar___i__" value="{{ andar }}"> {{ andar }}</label>{% endfor %}</div>
+        </div>
+      </div>
+      <label>Itens e quantidades *</label>
+      <textarea name="itens___i__" required placeholder="Descreva itens, quantidades e especificações."></textarea>
+      <label>Tipo de material · selecione uma ou mais opções *</label>
+      <div class="choices materials">{% for material in materiais %}<label class="choice"><input type="checkbox" name="material___i__" value="{{ material }}"> {{ material }}</label>{% endfor %}</div>
+      <div class="material-other hidden"><label>Especifique o material *</label><input name="material_outro___i__" class="material-other-input"></div>
+      <div class="grid">
+        <div><label>Data desejada *</label><input type="date" name="prazo___i__" required></div>
+        <div><label>Urgência *</label><select name="urgencia___i__" required><option value="">Selecione</option><option value="baixa">Baixa</option><option value="normal">Normal</option><option value="alta">Alta</option><option value="critica">Crítica</option></select></div>
+      </div>
+      <label>Explicação do prazo</label><input name="prazo_explicacao___i__" placeholder="Se houver uma data ou condição importante">
+      <label>Loja recomendada</label><input name="loja___i__">
+      <label>Observações</label><textarea name="observacoes___i__" placeholder="Informações adicionais para a equipe"></textarea>
+      <label>Arquivos (opcional)</label><input type="file" name="anexo___i__" multiple>
+      <p class="muted">Não há quantidade fixa de arquivos. Cada arquivo pode ter até 15 MB.</p>
+    </section>
+  </template>
+</main>
+<script>
+  const started = document.getElementById('form-started');
+  started.value = String(Date.now());
+  const list = document.getElementById('cartoes');
+  const tpl = document.getElementById('card-template');
+  let next = 0;
+  function addCard() {
+    const idx = String(next++);
+    const section = document.createElement('div');
+    section.innerHTML = tpl.innerHTML.replaceAll('__i__', idx);
+    const card = section.firstElementChild;
+    card.querySelector('.card-number').textContent = String(list.children.length + 1);
+    const work = card.querySelector('.work');
+    const other = card.querySelector('.work-other');
+    const otherInput = card.querySelector('.work-other-input');
+    const floors = card.querySelector('.floors-wrap');
+    const materialOther = card.querySelector('.material-other');
+    const materialOtherInput = card.querySelector('.material-other-input');
+    const update = () => {
+      const isOther = work.value === 'outro';
+      other.classList.toggle('hidden', !isOther);
+      otherInput.required = isOther;
+      floors.classList.toggle('hidden', work.value !== 'ethernexus');
+      card.querySelectorAll('.floors-wrap input').forEach(x => x.required = work.value === 'ethernexus' && x === card.querySelector('.floors-wrap input'));
+      const needsOther = [...card.querySelectorAll('.materials input:checked')].some(x => x.value === 'Outro');
+      materialOther.classList.toggle('hidden', !needsOther);
+      materialOtherInput.required = needsOther;
+    };
+    work.addEventListener('change', update);
+    card.querySelectorAll('.materials input').forEach(x => x.addEventListener('change', update));
+    card.querySelector('.remove-card').addEventListener('click', () => { card.remove(); renumber(); });
+    list.appendChild(card);
+    update();
+    renumber();
+  }
+  function renumber() { [...list.querySelectorAll('.request-card')].forEach((x, i) => x.querySelector('.card-number').textContent = String(i + 1)); }
+  document.getElementById('add-card').addEventListener('click', addCard);
+  document.getElementById('form-publico').addEventListener('submit', e => {
+    if (!list.querySelectorAll('.request-card').length) { e.preventDefault(); addCard(); alert('Adicione uma solicitação antes de enviar.'); return; }
+    for (const card of list.querySelectorAll('.request-card')) {
+      if (!card.querySelector('.materials input:checked') || (card.querySelector('.work').value === 'ethernexus' && !card.querySelector('.floors-wrap input:checked'))) {
+        e.preventDefault(); alert('Selecione ao menos um material e confira os andares da Ether Nexus.'); card.scrollIntoView({behavior:'smooth'}); break;
+      }
+    }
+  });
+  addCard();
+</script>
+</body></html>

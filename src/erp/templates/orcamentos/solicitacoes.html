@@ -1,0 +1,16 @@
+{% extends "orcamentos/_layout.html" %}
+{% block orc_titulo %}Solicitações externas{% endblock %}
+{% block orc_conteudo %}
+<div class="oc-head"><div><h1>Solicitações externas</h1><p>Pedidos recebidos de Ether Nexus, Grão, World Gym e outras obras.</p></div><a class="btn-pill" href="/auth/contrato/orcamentos" target="_blank" rel="noreferrer">Abrir formulário público</a></div>
+<form class="oc-barra" method="get">
+  <select class="inp" name="obra"><option value="">Todas as obras</option><option value="ethernexus" {{ 'selected' if filtros.obra == 'ethernexus' }}>Ether Nexus</option><option value="grao" {{ 'selected' if filtros.obra == 'grao' }}>Grão</option><option value="worldgym" {{ 'selected' if filtros.obra == 'worldgym' }}>World Gym</option><option value="outro" {{ 'selected' if filtros.obra == 'outro' }}>Outra obra</option></select>
+  <select class="inp" name="etapa"><option value="">Todas as etapas internas</option>{% for k,n in status_nome.items() %}<option value="{{ k }}" {{ 'selected' if filtros.etapa == k }}>{{ n }}</option>{% endfor %}</select>
+  <select class="inp" name="urgencia"><option value="">Todas as urgências</option>{% for k,n in urgencia_nome.items() %}<option value="{{ k }}" {{ 'selected' if filtros.urgencia == k }}>{{ n }}</option>{% endfor %}</select>
+  <select class="inp" name="responsavel"><option value="">Todos os responsáveis</option>{% for u in usuarios %}<option value="{{ u.id }}" {{ 'selected' if filtros.responsavel == u.id }}>{{ u.nome }}</option>{% endfor %}</select>
+  <button class="btn-pill">Filtrar</button>
+</form>
+<div class="oc-box"><div style="overflow:auto"><table class="oc-tab"><thead><tr><th>Solicitante / obra</th><th>Itens</th><th>Etapa</th><th>Prazo</th><th>Urgência</th><th></th></tr></thead><tbody>
+{% for r in rows %}<tr><td><b>{{ r.contato_nome }}</b><br>{{ empresa_nome[r.obra] if r.obra != 'outro' else r.obra_outro }}<small>{{ empresa_nome.get(r.empresa_slug, 'Atribuição pendente') }}</small></td><td>{{ r.itens_quantidades[:160] }}{% if r.itens_quantidades|length > 160 %}…{% endif %}</td><td>{{ status_nome[r.status_interno] }}</td><td>{{ r.prazo_desejado }}</td><td>{{ urgencia_nome[r.urgencia] }}</td><td><a class="btn-pill" href="{{ url_for('orc_pub.detalhe', sid=r.id) }}">Abrir</a></td></tr>
+{% else %}<tr><td colspan="6" class="oc-vazio">Nenhuma solicitação encontrada.</td></tr>{% endfor %}
+</tbody></table></div></div>
+{% endblock %}

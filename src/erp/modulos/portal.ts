@@ -68,7 +68,7 @@ for (const e of EMPRESAS) {
     e.modulos.push({ id: "financas", nome: "Finanças", icone: "payments", desc: "Contas a pagar e receber, extrato, conciliação, fluxo de caixa e DRE.", destino: `/financas/${e.slug}/` });
   }
   // Orçamentos (cotações de fornecedores → aprovação → contas a pagar)
-  if (["ethernexus", "grao"].includes(e.slug)) {
+  if (["ethernexus", "grao", "worldgym"].includes(e.slug)) {
     e.modulos.push({ id: "orcamentos", nome: "Orçamentos", icone: "receipt_long", desc: "Cotações com fornecedores, aprovação e lançamento no contas a pagar.", destino: `/orcamentos/${e.slug}/` });
   }
 }
@@ -293,6 +293,9 @@ export function registrar() {
 
   // ── Porteiro: nenhuma página abre sem login ──
   beforeRequest(async () => {
+    // Só as rotas públicas dedicadas ao formulário e acompanhamento dispensam a sessão do portal.
+    const rotaInicial = request().rota;
+    if (rotaInicial === "/orcamentos-publicos" || rotaInicial.startsWith("/orcamentos-publicos/")) return null;
     const G = g();
     G.portal_user = null;
     await carregar_empresas();
@@ -327,6 +330,13 @@ export function registrar() {
     if (caminho === "/juridico" || caminho.startsWith("/juridico/")) return temAcessoJuridico(G.portal_user) ? null : abort(403);
     if (caminho.startsWith("/grupo") || caminho.startsWith("/logout") || caminho.startsWith("/inicio") || caminho.startsWith("/treinamentos") || caminho === "/crm-geral") return null;
     if (caminho.startsWith("/central/")) return G.portal_user.admin ? null : abort(403);
+    if (caminho === "/orcamentos/solicitacoes" || caminho.startsWith("/orcamentos/solicitacoes/")) {
+      if (G.portal_user.admin) return null;
+      for (const slug of ["ethernexus", "grao", "worldgym"]) {
+        if (await pode_ver_modulo(G.portal_user, slug, "orcamentos")) return null;
+      }
+      return abort(403);
+    }
     for (const [prefixo, slug] of Object.entries(PREFIXOS_MODULOS)) {
       if (caminho === prefixo || caminho.startsWith(prefixo + "/")) return (await pode_ver(G.portal_user, slug)) ? null : abort(403);
     }

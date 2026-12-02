@@ -64,6 +64,8 @@ export class Req {
   form = new MultiDict();
   files = new Map<string, ArquivoEnviado[]>();
   jsonBody: any = undefined;
+  /** Uma requisição de orçamento excedeu o teto técnico antes da leitura do formulário. */
+  bodyTooLarge = false;
   headers = new Headers();
   cookies = new Map<string, string>();
   endpoint: string | null = null;
@@ -100,10 +102,39 @@ export class Req {
     }
     req.remote_addr = (r.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || r.headers.get("x-real-ip") || "";
     req.user_agent = r.headers.get("user-agent") ?? "";
+    let bodyResponse: Response | null = null;
+    const caminhoOrcamento = /^\/erp\/orcamentos(?:\/|$)/.test(req.path) || /^\/auth\/contrato\/orcamentos(?:\/|$)/.test(req.path);
+    const limiteBody = 50 * 1024 * 1024;
+    if (caminhoOrcamento && req.method !== "GET" && req.method !== "HEAD" && r.body) {
+      const informado = Number(r.headers.get("content-length") || 0);
+      if (informado > limiteBody) {
+        req.bodyTooLarge = true;
+        try { await r.body.cancel(); } catch { /* já fechado pelo runtime */ }
+        return req;
+      }
+      const reader = r.body.getReader();
+      const partes: Uint8Array[] = [];
+      let total = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > limiteBody) {
+          req.bodyTooLarge = true;
+          try { await reader.cancel(); } catch { /* já fechado pelo runtime */ }
+          return req;
+        }
+        partes.push(value);
+      }
+      const bytes = new Uint8Array(total);
+      let offset = 0;
+      for (const parte of partes) { bytes.set(parte, offset); offset += parte.byteLength; }
+      bodyResponse = new Response(bytes, { headers: r.headers });
+    }
     if (req.method !== "GET" && req.method !== "HEAD") {
       const ct = r.headers.get("content-type") ?? "";
       if (ct.includes("multipart/form-data") || ct.includes("application/x-www-form-urlencoded")) {
-        const fd = await r.formData();
+        const fd = bodyResponse ? await bodyResponse.formData() : await r.formData();
         for (const [k, v] of fd.entries()) {
           if (typeof v === "string") req.form.add(k, v);
           else {
@@ -114,7 +145,7 @@ export class Req {
           }
         }
       } else if (ct.includes("application/json")) {
-        try { req.jsonBody = await r.json(); } catch { req.jsonBody = null; }
+        try { req.jsonBody = bodyResponse ? await bodyResponse.json() : await r.json(); } catch { req.jsonBody = null; }
       }
     }
     return req;

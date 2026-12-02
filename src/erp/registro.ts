@@ -10,6 +10,7 @@ import * as operacao from "./modulos/operacao/index";
 import * as juridico from "./modulos/juridico/index";
 import * as titulos from "./modulos/titulos/index";
 import * as orcamentos from "./modulos/orcamentos/index";
+import * as orcamentosPublicos from "./modulos/orcamentos/publicos";
 
 const g = globalThis as unknown as { __erpRegistrado?: boolean };
 
@@ -26,6 +27,7 @@ export function registrarTudo() {
   juridico.registrar();
   titulos.registrar();    // Títulos Privados (nova versão)
   orcamentos.registrar(); // Orçamentos (Grão e Ether Nexus)
+  orcamentosPublicos.registrar(); // Solicitações públicas e acompanhamento
 }
 
 export async function atender(req: Request): Promise<Response> {

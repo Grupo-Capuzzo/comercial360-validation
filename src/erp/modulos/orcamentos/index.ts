@@ -367,7 +367,7 @@ export function registrar() {
       await historico(oid, `Cotação recebida: ${(await q1("SELECT nome FROM financas_pessoas WHERE id = ?", [pid]))?.nome} · ${d.moeda(valor)}`);
       if (["entrada", "solicitar", "solicitado", "aguardando"].includes(o.status)) await run("UPDATE orc_orcamentos SET status = 'recebido' WHERE id = ?", [oid]);
     }
-    for (const a of (request().files.get("anexos") ?? []).filter((x: any) => x && x.filename && x.size > 0 && x.size <= 15 * 1024 * 1024).slice(0, 10)) {
+    for (const a of (request().files.get("anexos") ?? []).filter((x: any) => x && x.filename && x.size > 0 && x.size <= 15 * 1024 * 1024)) {
       const caminho = `orcamentos/${oid}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       await salvarArquivo(caminho, a.read(), a.mimetype || "application/octet-stream");
       await run("INSERT INTO orc_anexos (orcamento_id, cotacao_id, nome, tipo, tamanho, caminho, usuario_id, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -444,7 +444,7 @@ export function registrar() {
     csrf();
     await orc_ou_404(slug, oid);
     const texto = (request().form.get("texto") || "").trim();
-    const arqs = (request().files.get("anexos") ?? []).filter((x: any) => x && x.filename && x.size > 0 && x.size <= 15 * 1024 * 1024).slice(0, 10);
+    const arqs = (request().files.get("anexos") ?? []).filter((x: any) => x && x.filename && x.size > 0 && x.size <= 15 * 1024 * 1024);
     for (const a of arqs) {
       const caminho = `orcamentos/${oid}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       await salvarArquivo(caminho, a.read(), a.mimetype || "application/octet-stream");
@@ -565,7 +565,7 @@ export function registrar() {
     const arqs = (request().files.get("anexos") ?? []).filter((x: any) => x && x.filename && x.size > 0);
     const grandes = arqs.filter((x: any) => x.size > 25 * 1024 * 1024);
     let n = 0;
-    for (const a of arqs.filter((x: any) => x.size <= 25 * 1024 * 1024).slice(0, 20)) {
+    for (const a of arqs.filter((x: any) => x.size <= 25 * 1024 * 1024)) {
       const caminho = `orcamentos/${oid}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       await salvarArquivo(caminho, a.read(), a.mimetype || "application/octet-stream");
       await run("INSERT INTO orc_anexos (orcamento_id, cotacao_id, nome, tipo, tamanho, caminho, usuario_id, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
