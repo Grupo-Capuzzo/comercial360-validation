@@ -801,6 +801,7 @@ function ServopaPanel({
         />
       </div>
 
+      <section className="mt-4 rounded-xl border border-[var(--crm-border)] p-4"><h3 className="font-semibold">Clientes e vendas de consórcio por mês</h3><p className="my-2 text-xs text-[var(--crm-muted)]">Data da venda na Servopa. Cada CPF ou CNPJ conta uma vez por mês. Novo é quem fez a primeira compra registrada no histórico. Estornos são excluídos.</p><div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr>{["Mês","Compradores","Novos","Recorrentes","Contratos","Crédito vendido"].map(h=><th className="p-2" key={h}>{h}</th>)}</tr></thead><tbody>{[...(metric.months ?? [])].reverse().map(row=>{const m=row as typeof row & {buyers?:number;new_buyers?:number};return <tr key={m.month} className="border-t border-[var(--crm-border)]">{[monthYearLabel(m.month),m.buyers ?? "—",m.new_buyers ?? "—",m.buyers!=null && m.new_buyers!=null ? m.buyers-m.new_buyers : "—",m.contracts,amount(m.credit)].map((v,i)=><td className="p-2" key={i}>{v}</td>)}</tr>})}</tbody></table></div></section>
       <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(280px,.8fr)]">
         <section className="rounded-xl border border-[var(--crm-border)] p-4">
           <h3 className="text-sm font-semibold text-[var(--brand-text)]">Produção por segmento</h3>
