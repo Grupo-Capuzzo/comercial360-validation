@@ -12,11 +12,36 @@
       <span class="oc-prazo {{ o.sit }}" style="margin:0"><i></i>{% if o.sit == 'sem' %}Sem prazo{% elif o.sit == 'atrasado' %}Atrasado · {{ data_br(o.prazo) }}{% else %}Prazo {{ data_br(o.prazo) }}{% endif %}</span>
     </div>
   </div>
-  {% if not bloqueado %}
-  <form method="post" action="{{ url_for('orcamentos.excluir', slug=empresa.slug, oid=o.id) }}" onsubmit="return confirm('Excluir este orçamento e as cotações?')">
-    <input type="hidden" name="_csrf" value="{{ csrf_token() }}"><button class="btn-pill outline" type="submit" style="color:#c0392b">Excluir</button></form>
-  {% endif %}
+  <form method="post" action="{{ url_for('orcamentos.excluir', slug=empresa.slug, oid=o.id) }}" onsubmit="return confirm('{{ 'Restaurar este orçamento ao Kanban?' if o.arquivado_em else 'Arquivar este orçamento? Ele poderá ser restaurado depois.' }}')">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="acao" value="{{ 'restaurar' if o.arquivado_em else 'arquivar' }}"><button class="btn-pill outline" type="submit" style="color:{{ '#286b49' if o.arquivado_em else '#8b4b42' }}">{{ 'Restaurar ao Kanban' if o.arquivado_em else 'Arquivar' }}</button></form>
 </div>
+
+{% if pedido_interno %}
+<section class="oc-box oc-pedido-recebido">
+  <h3>Solicitação registrada</h3>
+  <div class="oc-pedido-grade">
+    <div><b>Solicitante</b><span>{{ pedido_interno.contato_nome }}</span></div>
+    <div><b>Telefone</b><span>{{ pedido_interno.contato_telefone }}</span></div>
+    <div><b>E-mail</b><span>{{ pedido_interno.contato_email }}</span></div>
+    <div><b>Obra</b><span>{{ pedido_interno.obra_nome }}</span></div>
+    <div><b>Tipo de material</b><span>{{ pedido_interno.materiais|join(', ') }}{% if pedido_interno.material_outro %} · {{ pedido_interno.material_outro }}{% endif %}</span></div>
+    {% if pedido_interno.andares %}<div><b>Andares</b><span>{{ pedido_interno.andares|join(', ') }}</span></div>{% endif %}
+    <div><b>Data desejada</b><span>{{ pedido_interno.prazo_desejado_br }}</span></div>
+    <div><b>Urgência</b><span>{{ PRIO[pedido_interno.urgencia][0] if pedido_interno.urgencia in PRIO else pedido_interno.urgencia }}</span></div>
+    {% if pedido_interno.prazo_explicacao %}<div><b>Explicação do prazo</b><span>{{ pedido_interno.prazo_explicacao }}</span></div>{% endif %}
+    {% if pedido_interno.loja_recomendada %}<div><b>Loja recomendada</b><span>{{ pedido_interno.loja_recomendada }}</span></div>{% endif %}
+    <div class="oc-pedido-largo"><b>Itens e quantidades</b><span>{{ pedido_interno.itens_quantidades }}</span></div>
+    {% if pedido_interno.observacoes %}<div class="oc-pedido-largo"><b>Observações</b><span>{{ pedido_interno.observacoes }}</span></div>{% endif %}
+  </div>
+</section>
+<style>
+  .oc-pedido-grade{display:grid;grid-template-columns:repeat(auto-fit,minmax(12rem,1fr));gap:.8rem 1.2rem}
+  .oc-pedido-grade>div{display:flex;flex-direction:column;gap:.2rem;min-width:0}
+  .oc-pedido-grade b{font-size:.78rem;color:var(--muted)}
+  .oc-pedido-grade span{white-space:pre-wrap;overflow-wrap:anywhere}
+  .oc-pedido-grade .oc-pedido-largo{grid-column:1/-1}
+</style>
+{% endif %}
 
 <section class="oc-box">
   <h3>Etapa</h3>
