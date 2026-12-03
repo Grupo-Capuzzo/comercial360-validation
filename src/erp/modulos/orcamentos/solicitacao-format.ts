@@ -1,3 +1,8 @@
+export const MATERIAIS = ["Hidráulico", "Elétrico", "Alvenaria/Construção", "Pintura", "Revestimento/Acabamento", "Climatização", "Esquadrias", "Iluminação", "Ferramentas", "Outro"];
+export const ANDARES = ["Subsolo", "Térreo", "1º andar", "2º andar", "3º andar", "4º andar", "5º andar"];
+export const URGENCIAS = ["baixa", "normal", "alta", "critica"];
+export const OBRAS = [["ethernexus", "Ether Nexus"], ["grao", "Grão"], ["worldgym", "World Gym"], ["outro", "Outra obra"]] as const;
+
 export function jsonArray(value: unknown): string[] {
   if (Array.isArray(value)) return value.map((x) => String(x ?? "")).filter(Boolean);
   if (typeof value !== "string") return value == null || value === "" ? [] : [String(value)];

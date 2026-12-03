@@ -3,7 +3,7 @@
 <meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer">
 <title>Acompanhar orçamento</title><style>
 body{margin:0;padding:24px;background:#f3f4f1;color:#222;font:16px system-ui}.wrap{max-width:900px;margin:auto}.box,.card{background:#fff;border-radius:16px;padding:20px;margin:0 0 14px;box-shadow:0 3px 16px #10180d0d}h1{margin:0 0 8px}h2{font-size:1.15rem;margin:0 0 8px}p{white-space:pre-wrap;line-height:1.5;color:#4f574e}.muted{color:#687065;font-size:.86rem}.badge{display:inline-block;background:#ece8dd;color:#51472f;border-radius:99px;padding:5px 10px;font-size:.82rem;font-weight:700;margin:6px 5px 6px 0}button,.button{border:1px solid #cfd4cc;background:#fff;border-radius:99px;padding:8px 12px;margin:5px;cursor:pointer;font:inherit;text-decoration:none;color:inherit;display:inline-block}.error{color:#842d2d;background:#fff1ef;padding:12px;border-radius:8px}
-</style></head><body><main class="wrap"><section class="box"><h1>Acompanhamento privado</h1><p class="muted">Este link mostra somente as solicitações deste envio. As etapas acompanham o Kanban. Guarde este link: novas solicitações terão um link próprio, e este continuará válido.</p><a class="button" href="/auth/contrato/orcamentos">Fazer outra solicitação</a></section><div id="state" class="box">Carregando solicitações…</div><div id="items"></div></main>
+</style></head><body><main class="wrap"><section class="box"><h1>Acompanhamento privado</h1><p class="muted">Acompanhe o andamento de cada solicitação por esta página.</p><a class="button" href="/auth/contrato/orcamentos">Fazer outra solicitação</a></section><div id="state" class="box">Carregando solicitações…</div><div id="items"></div></main>
 <script>
 const api='/auth/contrato/orcamentos/acompanhar';
 // O fragmento precisa permanecer no endereço para que atualizar ou reabrir o link funcione.
@@ -17,12 +17,12 @@ async function load(){
     const data=await r.json();if(!r.ok)throw new Error(data.erro||'Link inválido ou expirado.');
     state.replaceChildren(el('p',data.solicitacoes.length+' solicitação(ões) neste envio.'));
     if(data.whatsapp_ativo){
-      const stop=el('button','Parar avisos por WhatsApp');stop.type='button';
+      const stop=el('button','Não receber atualizações pelo WhatsApp');stop.type='button';
       stop.addEventListener('click',async()=>{if(!confirm('Parar futuras atualizações deste envio por WhatsApp?'))return;
         const result=await fetch(api+'/whatsapp-optout',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',referrerPolicy:'no-referrer',body:JSON.stringify({token})});
-        if(result.ok){stop.disabled=true;stop.textContent='Avisos por WhatsApp desativados';}
+        if(result.ok){stop.disabled=true;stop.textContent='Preferência atualizada';}
       });state.append(stop);
-    } else state.append(el('p','Os avisos por WhatsApp deste envio estão desativados.','muted'));
+    }
     items.replaceChildren();
     for(const s of data.solicitacoes){
       const card=el('section',undefined,'card');card.append(el('h2',s.obra));
