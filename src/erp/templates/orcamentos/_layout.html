@@ -133,29 +133,85 @@
   </section>
 </div>
 
+<style>
+  .oc-req-choices { display:flex; flex-wrap:wrap; gap:.45rem; margin:.35rem 0 .6rem; }
+  .oc-req-choice { display:inline-flex!important; align-items:center; gap:.35rem; margin:0!important; padding:.35rem .55rem; border:1px solid var(--line,#ddd); border-radius:999px; }
+  .oc-req-choice input { width:auto; margin:0; }
+  .oc-req-help { display:block; color:var(--muted); font-size:.76rem; margin:.25rem 0 .65rem; }
+  .oc-hidden { display:none!important; }
+</style>
 <dialog id="dlg-novo-orc" class="dlg">
-  <form id="novo-orc-form" method="post" action="{{ url_for('orcamentos.novo', slug=empresa.slug) }}">
+  <form id="novo-orc-form" method="post" enctype="multipart/form-data" action="{{ url_for('orcamentos.novo', slug=empresa.slug) }}">
     <input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="status" id="novo-status" value="entrada">
     <div class="dlg-head"><h3>Novo orçamento</h3><button type="button" class="ico" onclick="this.closest('dialog').close()">{{ ic('close') }}</button></div>
-    {% if visao_geral %}<label class="lbl">Obra *</label><select class="inp" id="novo-empresa">{% for x in empresas_orc %}<option value="{{ x.slug }}" data-url="{{ novo_urls[x.slug] }}" {{ 'selected' if x.slug == empresa.slug }}>{{ x.nome }}</option>{% endfor %}</select>{% endif %}
-    <label class="lbl">O que precisa ser orçado *</label><input class="inp" name="titulo" required maxlength="200" placeholder="Ex.: Hidráulica — 5º andar — banheiros">
     <div class="oc-f3">
-      <div><label class="lbl">Tipo</label><input class="inp" name="tipo" maxlength="80" placeholder="Obra, material, serviço…" list="oc-tipos"></div>
-      <div><label class="lbl">Prioridade</label><select class="inp" name="prioridade">{% for k, n, c in PRIORIDADES %}<option value="{{ k }}" {{ 'selected' if k == 'normal' }}>{{ n }}</option>{% endfor %}</select></div>
-      <div><label class="lbl">Prazo</label><input class="inp" type="date" name="prazo"></div>
+      <div><label class="lbl" for="novo-nome">Nome *</label><input class="inp" id="novo-nome" name="contato_nome" required autocomplete="name"></div>
+      <div><label class="lbl" for="novo-telefone">Telefone com DDD *</label><input class="inp" id="novo-telefone" name="contato_telefone" required inputmode="tel" autocomplete="tel" placeholder="(11) 99999-9999"></div>
+      <div><label class="lbl" for="novo-email">E-mail *</label><input class="inp" id="novo-email" name="contato_email" type="email" required autocomplete="email"></div>
     </div>
-    <label class="lbl">Descrição / escopo</label><textarea class="inp" name="descricao" rows="4" placeholder="Quantidades, medidas, especificações, local de entrega…"></textarea>
-    <datalist id="oc-tipos"><option>Obra</option><option>Material</option><option>Serviço</option><option>Equipamento</option><option>Manutenção</option></datalist>
-    <div class="row-btns"><button class="btn-pill" type="submit">Criar orçamento</button></div>
+    <label class="oc-req-choice"><input type="checkbox" name="whatsapp_opt_in" value="1"> Autorizou receber atualizações pelo WhatsApp (opcional)</label>
+    <label class="lbl" for="novo-obra">Obra *</label>
+    <select class="inp" id="novo-obra" name="obra" required>
+      <option value="">Selecione</option>
+      {% for valor, nome in obras_orc %}
+      <option value="{{ valor }}" data-url="{{ novo_urls[valor] if valor in novo_urls else '' }}" {{ 'disabled' if valor != 'outro' and valor not in novo_urls }}>{{ nome }}</option>
+      {% endfor %}
+    </select>
+    <div id="novo-obra-outro" class="oc-hidden"><label class="lbl" for="novo-obra-outro-input">Especifique a obra *</label><input class="inp" id="novo-obra-outro-input" name="obra_outro"></div>
+    <div id="novo-andares-wrap" class="oc-hidden">
+      <label class="lbl">Andares · Ether Nexus *</label>
+      <div class="oc-req-choices">{% for andar in andares_orc %}<label class="oc-req-choice"><input type="checkbox" name="andares" value="{{ andar }}"> {{ andar }}</label>{% endfor %}</div>
+    </div>
+    <label class="lbl" for="novo-itens">Itens e quantidades *</label>
+    <textarea class="inp" id="novo-itens" name="itens_quantidades" rows="5" required placeholder="Escreva aqui os itens e as quantidades."></textarea>
+    <label class="lbl">Tipo de material · selecione uma ou mais opções *</label>
+    <div class="oc-req-choices" id="novo-materiais">{% for material in materiais_orc %}<label class="oc-req-choice"><input type="checkbox" name="materiais" value="{{ material }}"> {{ material }}</label>{% endfor %}</div>
+    <div id="novo-material-outro" class="oc-hidden"><label class="lbl" for="novo-material-outro-input">Especifique o material *</label><input class="inp" id="novo-material-outro-input" name="material_outro"></div>
+    <div class="oc-f3">
+      <div><label class="lbl" for="novo-prazo">Data desejada *</label><input class="inp" id="novo-prazo" type="date" name="prazo_desejado" required></div>
+      <div><label class="lbl" for="novo-urgencia">Urgência *</label><select class="inp" id="novo-urgencia" name="urgencia" required><option value="">Selecione</option>{% for valor, nome in urgencias_orc %}<option value="{{ valor }}">{{ nome }}</option>{% endfor %}</select></div>
+    </div>
+    <label class="lbl" for="novo-prazo-explicacao">Explicação do prazo</label><input class="inp" id="novo-prazo-explicacao" name="prazo_explicacao" placeholder="Se houver uma data ou condição importante">
+    <label class="lbl" for="novo-loja">Loja recomendada</label><input class="inp" id="novo-loja" name="loja_recomendada">
+    <label class="lbl" for="novo-observacoes">Observações</label><textarea class="inp" id="novo-observacoes" name="observacoes" rows="3" placeholder="Informações adicionais para a equipe"></textarea>
+    <label class="lbl" for="novo-anexos">Arquivos de referência (opcional)</label><input class="inp" id="novo-anexos" type="file" name="anexos" multiple>
+    <small class="oc-req-help">Cada arquivo pode ter até 15 MB; o total pode chegar a 48 MB.</small>
+    <div class="row-btns"><button id="novo-submit" class="btn-pill" type="submit">Criar orçamento</button></div>
   </form>
 </dialog>
 <script>
-function novoOrcamento(st) { document.getElementById('novo-status').value = st || 'entrada'; document.getElementById('dlg-novo-orc').showModal(); }
-const novoEmpresa = document.getElementById('novo-empresa');
-if (novoEmpresa) {
-  const atualizarAcaoNovo = () => { document.getElementById('novo-orc-form').action = novoEmpresa.selectedOptions[0].dataset.url; };
-  novoEmpresa.addEventListener('change', atualizarAcaoNovo);
-  atualizarAcaoNovo();
-}
+function novoOrcamento(st) { document.getElementById('novo-status').value = st || 'entrada'; document.getElementById('novo-orc-form').showModal(); }
+(function () {
+  const form = document.getElementById('novo-orc-form');
+  const obra = document.getElementById('novo-obra');
+  if (!form || !obra) return;
+  const fallbackUrl = form.action;
+  const otherWrap = document.getElementById('novo-obra-outro');
+  const otherInput = document.getElementById('novo-obra-outro-input');
+  const floorsWrap = document.getElementById('novo-andares-wrap');
+  const materialOtherWrap = document.getElementById('novo-material-outro');
+  const materialOtherInput = document.getElementById('novo-material-outro-input');
+  const update = () => {
+    const other = obra.value === 'outro';
+    otherWrap.classList.toggle('oc-hidden', !other); otherInput.required = other;
+    const ether = obra.value === 'ethernexus';
+    floorsWrap.classList.toggle('oc-hidden', !ether);
+    if (!ether) floorsWrap.querySelectorAll('input').forEach(x => x.checked = false);
+    const materials = [...document.querySelectorAll('#novo-materiais input:checked')];
+    const needsOther = materials.some(x => x.value === 'Outro');
+    materialOtherWrap.classList.toggle('oc-hidden', !needsOther); materialOtherInput.required = needsOther;
+    if (!needsOther) materialOtherInput.value = '';
+    const selectedUrl = obra.selectedOptions[0]?.dataset.url || '';
+    form.action = selectedUrl || fallbackUrl;
+  };
+  obra.addEventListener('change', update);
+  document.querySelectorAll('#novo-materiais input').forEach(x => x.addEventListener('change', update));
+  form.addEventListener('submit', e => {
+    if (!document.querySelector('#novo-materiais input:checked')) { e.preventDefault(); alert('Selecione ao menos um tipo de material.'); return; }
+    if (obra.value === 'ethernexus' && !floorsWrap.querySelector('input:checked')) { e.preventDefault(); alert('Selecione ao menos um andar da Ether Nexus.'); floorsWrap.scrollIntoView({behavior:'smooth'}); return; }
+    const botao = document.getElementById('novo-submit'); botao.disabled = true; botao.textContent = 'Criando…';
+  });
+  update();
+})();
 </script>
 {% endblock %}
