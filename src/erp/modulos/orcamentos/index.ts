@@ -1,17 +1,20 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Orçamentos (Grão e Ether Nexus): pedido de compra/serviço → cotações com fornecedores → análise → aprovação
+import { createHash, randomUUID } from "node:crypto";
 // → lançamento da cotação vencedora no contas a pagar do Finanças da empresa.
 // Quadro no estilo do Notion (Entrada … Aprovado → Lançado no contas a pagar), com prioridade e prazo.
 // Fornecedores = cadastro de clientes/fornecedores do Finanças (financas_pessoas), com os mesmos dados.
 import {
-  PyDate, abort, flash, g, get, jsonify, post, q, q1, redirect, render_template, request, route, run, sendFile, url_for,
+  PyDate, abort, flash, g, get, getConnection, jsonify, post, q, q1, redirect, render_template, request, route, run, sendFile, url_for,
 } from "../../core/flask";
 import { apagarArquivo, lerArquivo, salvarArquivo } from "../../core/arquivos";
 import * as portal from "../portal";
 import * as d from "../financas/dados";
 import { cnpj_valido, cpf_valido } from "../financas/consulta_doc";
 import { ETAPAS, NOME_ETAPA, PRIORIDADES, PRIO } from "./etapas";
-import { listarSolicitacoesKanban } from "./publicos";
+import { listarSolicitacoesKanban, normalizarTelefone } from "./publicos";
+import { assinaturaSolicitacao, limiteDuplicidade24h, solicitacaoDuplicadaEm24h } from "./deduplicacao";
+import { ANDARES, MATERIAIS, OBRAS, URGENCIAS, jsonArray, temAndarObrigatorio } from "./solicitacao-format";
 import ExcelJS from "exceljs";
 
 // ───────────── Itens (lista da engenharia, por etapa da obra) e mapa de cotação ─────────────
@@ -74,6 +77,7 @@ export function itens_das_linhas(linhas: string[][], etapa_padrao = "") {
 
 export { ETAPAS, NOME_ETAPA, PRIORIDADES, PRIO } from "./etapas";
 const FINAIS = ["aprovado", "lancado", "cancelado"];
+const OBRA_NOME: Record<string, string> = Object.fromEntries(OBRAS as readonly (readonly [string, string])[]);
 
 function agora() { return PyDate.now().isoformat("T").slice(0, 19); }
 function hoje() { return PyDate.today().isoformat(); }
@@ -102,23 +106,33 @@ async function empresasOrcamentosVisiveis() {
   if (!visiveis.length) abort(403);
   return visiveis;
 }
-async function renderQuadro(slugs: string[], empresaAtiva: any, empresasAcessiveis: any[], busca: string, prio: string, resp: number | null, incluirOutraObra: boolean, visaoGeral: boolean, filtroEmpresa: string) {
+async function renderQuadro(slugs: string[], empresaAtiva: any, empresasAcessiveis: any[], busca: string, prio: string, resp: number | null, incluirOutraObra: boolean, visaoGeral: boolean, filtroEmpresa: string, mostrarArquivadas = false) {
   await Promise.all(slugs.map((slug) => d.garantir_padroes(slug)));
   const [listasInternas, solicitacoes] = await Promise.all([
-    Promise.all(slugs.map((slug) => listar(slug, busca, prio, resp))),
-    listarSolicitacoesKanban(slugs, busca, prio, resp, incluirOutraObra),
+    Promise.all(slugs.map((slug) => listar(slug, busca, prio, resp, false, mostrarArquivadas))),
+    listarSolicitacoesKanban(slugs, busca, prio, resp, incluirOutraObra, mostrarArquivadas),
   ]);
   const internas = listasInternas.flat();
+  const pedidoInternoIds = internas.map((o: any) => Number(o.id)).filter((id: number) => Number.isSafeInteger(id) && id > 0);
+  const pedidosInternos = pedidoInternoIds.length
+    ? await q("SELECT orcamento_id, obra, obra_outro FROM orc_solicitacoes_internas WHERE orcamento_id IN (" + pedidoInternoIds.map(() => "?").join(",") + ")", pedidoInternoIds)
+    : [];
+  const pedidoInternoPorOrcamento = new Map(pedidosInternos.map((r: any) => [Number(r.orcamento_id), r]));
+  for (const o of internas) {
+    const pedido: any = pedidoInternoPorOrcamento.get(Number(o.id));
+    if (pedido) o.obra_nome = pedido.obra === "outro" ? "Outra obra · " + pedido.obra_outro : (OBRA_NOME[pedido.obra] || pedido.obra);
+  }
   const vinculados = new Set(solicitacoes.map((s: any) => Number(s.orcamento_id)).filter((id: number) => Number.isSafeInteger(id) && id > 0));
   const itensInternos = internas.filter((o) => !vinculados.has(Number(o.id))).map((o) => ({
-    ...o, origem: "interna", obra_nome: empresasAcessiveis.find((e: any) => e.slug === o.empresa_slug)?.nome || o.empresa_slug,
+    ...o, origem: "interna", obra_nome: o.obra_nome || empresasAcessiveis.find((e: any) => e.slug === o.empresa_slug)?.nome || o.empresa_slug,
     href: url_for("orcamentos.ver", { slug: o.empresa_slug, oid: o.id }),
     acao: url_for("orcamentos.etapa", { slug: o.empresa_slug, oid: o.id }),
+    arquivar_acao: url_for("orcamentos.excluir", { slug: o.empresa_slug, oid: o.id }),
   }));
   const itensExternos = solicitacoes.map((s: any) => ({
     ...s,
     href: "/erp/orcamentos/solicitacoes/" + s.id,
-    acao: "/erp/orcamentos/solicitacoes/" + s.id + "/etapa-kanban",
+    acao: "/erp/orcamentos/solicitacoes/" + s.id + "/etapa-kanban", arquivar_acao: "/erp/orcamentos/solicitacoes/" + s.id + "/arquivar",
   }));
   const lista = [...itensInternos, ...itensExternos];
   const ordemPrio: Record<string, number> = { critica: 0, alta: 1, normal: 2, baixa: 3 };
@@ -137,7 +151,7 @@ async function renderQuadro(slugs: string[], empresaAtiva: any, empresasAcessive
   const novoUrls = Object.fromEntries(empresasAcessiveis.map((e: any) => [e.slug, url_for("orcamentos.novo", { slug: e.slug })]));
   return render_template("orcamentos/quadro.html", await ctx(empresaAtiva, "quadro", {
     colunas, busca, prio, resp, usuarios, kpi, visao_geral: visaoGeral,
-    empresas_orc: empresasAcessiveis, filtro_empresa: filtroEmpresa, novo_urls: novoUrls,
+    empresas_orc: empresasAcessiveis, filtro_empresa: filtroEmpresa, novo_urls: novoUrls, obras_orc: OBRAS, materiais_orc: MATERIAIS, andares_orc: ANDARES, urgencias_orc: URGENCIAS.map((x) => [x, x === "critica" ? "Crítica" : x.charAt(0).toUpperCase() + x.slice(1)]), arquivados: mostrarArquivadas,
   }));
 }
 function csrf() { portal.checar_csrf(); }
@@ -161,10 +175,11 @@ function situacao_prazo(o: any) {
 }
 
 /** Orçamentos da empresa com o resumo das cotações (quantidade, menor valor, vencedora). */
-async function listar(slug: string, busca = "", prio = "", resp: number | null = null, mostrar_cancelados = false) {
+async function listar(slug: string, busca = "", prio = "", resp: number | null = null, mostrar_cancelados = false, mostrarArquivados = false) {
   let sql = "SELECT * FROM orc_orcamentos WHERE empresa_slug = ?";
   const p: any[] = [slug];
   if (!mostrar_cancelados) sql += " AND status <> 'cancelado'";
+  sql += mostrarArquivados ? " AND arquivado_em IS NOT NULL" : " AND arquivado_em IS NULL";
   if (busca) { sql += " AND (titulo LIKE ? OR descricao LIKE ? OR tipo LIKE ?)"; p.push(`%${busca}%`, `%${busca}%`, `%${busca}%`); }
   if (prio && PRIO[prio]) { sql += " AND prioridade = ?"; p.push(prio); }
   if (resp) { sql += " AND responsavel_id = ?"; p.push(resp); }
@@ -250,7 +265,7 @@ export function registrar() {
     const a = request().args;
     const busca = String(a.get("q") || "").trim(), prio = String(a.get("prio") || ""), resp = a.get("resp", null, "int");
     const empresasAcessiveis = await empresasOrcamentosVisiveis();
-    return renderQuadro([slug], e, empresasAcessiveis, busca, prio, resp, false, false, slug);
+    return renderQuadro([slug], e, empresasAcessiveis, busca, prio, resp, false, false, slug, String(a.get("arquivados") || "") === "1");
   });
 
   // Quadro consolidado: todas as obras e pedidos "Outra obra" na mesma trilha.
@@ -267,7 +282,7 @@ export function registrar() {
     const resp = args.get("resp", null, "int");
     return renderQuadro(
       escopo.map((e: any) => e.slug), empresaAtiva, empresasAcessiveis, busca, prio, resp,
-      !empresaSelecionada, true, filtro,
+      !empresaSelecionada, true, filtro, String(args.get("arquivados") || "") === "1",
     );
   });
 
@@ -281,23 +296,100 @@ export function registrar() {
     return render_template("orcamentos/lista.html", await ctx(e, "lista", { lista, busca, prio, st }));
   });
 
-  // ── Novo ──
+  // Cria um orçamento interno com os mesmos dados do formulário externo.
   post("orcamentos.novo", "/orcamentos/<slug>/novo", async (slug: string) => {
     await empresa(slug);
     csrf();
     const f = request().form;
-    const titulo = corta((f.get("titulo") || "").trim(), 200);
-    if (!titulo) { flash("Informe o título do orçamento.", "erro"); return redirect(url_for("orcamentos.quadro", { slug })); }
-    const st = NOME_ETAPA[f.get("status")] ? f.get("status") : "entrada";
-    const oid = (await run("INSERT INTO orc_orcamentos (empresa_slug, titulo, descricao, tipo, prioridade, prazo, status, responsavel_id, criado_por, criado_em, atualizado_em) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    [slug, titulo, corta((f.get("descricao") || "").trim(), 5000), corta((f.get("tipo") || "").trim(), 80), PRIO[f.get("prioridade")] ? f.get("prioridade") : "normal",
-      d.data_valida(f.get("prazo"), "") || "", st, f.get("responsavel_id", null, "int") || u().id, u().id, agora(), agora()])).lastrowid!;
-    await historico(oid, `Orçamento criado em "${NOME_ETAPA[st]}"`);
-    flash("Orçamento criado. Agora cadastre as cotações dos fornecedores.", "ok");
+    const nome = String(f.get("contato_nome") || "").trim().slice(0, 160);
+    const email = String(f.get("contato_email") || "").trim().toLowerCase().slice(0, 200);
+    const telefone = normalizarTelefone(String(f.get("contato_telefone") || ""));
+    const obra = String(f.get("obra") || "");
+    const obraOutro = obra === "outro" ? String(f.get("obra_outro") || "").trim() : "";
+    const itens = String(f.get("itens_quantidades") || "").trim();
+    const materiais = Array.from(new Set(f.getlist("materiais").filter((x) => MATERIAIS.includes(x))));
+    const materialOutro = materiais.includes("Outro") ? String(f.get("material_outro") || "").trim() : "";
+    const andares = obra === "ethernexus" ? Array.from(new Set(f.getlist("andares").filter((x) => ANDARES.includes(x)))) : [];
+    const prazo = String(f.get("prazo_desejado") || "").trim();
+    const prazoExplicacao = String(f.get("prazo_explicacao") || "").trim();
+    const urgencia = String(f.get("urgencia") || "");
+    const loja = String(f.get("loja_recomendada") || "").trim();
+    const observacoes = String(f.get("observacoes") || "").trim();
+    const whatsappOptIn = f.get("whatsapp_opt_in") === "1";
+    const dataISO = /^\d{4}-\d{2}-\d{2}$/.test(prazo) ? new Date(prazo + "T00:00:00Z") : null;
+    const parseData = !!dataISO && !Number.isNaN(dataISO.getTime()) && dataISO.toISOString().slice(0, 10) === prazo;
+    if (!nome || !telefone || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+        !["ethernexus", "grao", "worldgym", "outro"].includes(obra) || (obra !== "outro" && slug !== obra) ||
+        (obra === "outro" && !obraOutro) || !itens || !materiais.length ||
+        (materiais.includes("Outro") && !materialOutro) || !temAndarObrigatorio(obra, andares) ||
+        !parseData || !URGENCIAS.includes(urgencia)) {
+      flash("Revise os campos obrigatórios da solicitação.", "erro");
+      return redirect("/erp/orcamentos/geral");
+    }
+    const uploads = (request().files.get("anexos") || []).filter((a: any) => a.filename && a.size > 0);
+    if (uploads.some((a: any) => a.size > 15 * 1024 * 1024)) {
+      flash("Cada arquivo pode ter até 15 MB.", "erro");
+      return redirect("/erp/orcamentos/geral");
+    }
+    const anexos = uploads.map((arquivo: any) => {
+      const bytes = Buffer.from(arquivo.read());
+      const nomeArquivo = String(arquivo.filename).slice(0, 200);
+      const tipo = arquivo.mimetype || "application/octet-stream";
+      return { bytes, nome: nomeArquivo, tipo, tamanho: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
+    });
+    if (anexos.reduce((total, a) => total + a.tamanho, 0) > 48 * 1024 * 1024) {
+      flash("Os arquivos podem somar até 48 MB por solicitação.", "erro");
+      return redirect("/erp/orcamentos/geral");
+    }
+    const entradaAssinatura = {
+      contato: { nome, telefone, email, whatsapp_opt_in: whatsappOptIn },
+      pedido: {
+        obra, obra_outro: obraOutro, itens_quantidades: itens, materiais, material_outro: materialOutro, andares,
+        prazo_desejado: prazo, prazo_explicacao: prazoExplicacao, urgencia,
+        loja_recomendada: loja, observacoes,
+      },
+      anexos,
+    };
+    const assinatura = assinaturaSolicitacao(entradaAssinatura);
+    const st = NOME_ETAPA[f.get("status")] ? String(f.get("status")) : "entrada";
+    const titulo = itens.split("\n")[0].trim().slice(0, 200) || "Solicitação de orçamento";
+    const now = agora();
+    const criadoEm = new Date().toISOString().slice(0, 19).replace("T", " ");
+    const c = await getConnection();
+    let oid = 0;
+    let duplicada = false;
+    try {
+      const inserted = await c.execute(
+        "INSERT INTO orc_orcamentos (empresa_slug, titulo, descricao, tipo, prioridade, prazo, status, responsavel_id, criado_por, criado_em, atualizado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [slug, titulo, itens, materiais.join(", ").slice(0, 80), urgencia, prazo, st, u().id, u().id, now, now]);
+      oid = Number(inserted.lastrowid);
+      duplicada = await solicitacaoDuplicadaEm24h(c, [{ hash: assinatura, entrada: entradaAssinatura }], limiteDuplicidade24h());
+      if (duplicada) {
+        await c.rollback();
+      } else {
+        await c.execute(
+          "INSERT INTO orc_solicitacoes_internas (orcamento_id, contato_nome, contato_telefone, contato_email, whatsapp_opt_in, obra, obra_outro, itens_quantidades, materiais, material_outro, andares, prazo_desejado, prazo_explicacao, urgencia, loja_recomendada, observacoes, solicitacao_hash, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          [oid, nome, telefone, email, whatsappOptIn, obra, obraOutro, itens, materiais, materialOutro, andares, prazo, prazoExplicacao, urgencia, loja, observacoes, assinatura, criadoEm]);
+        for (const a of anexos) {
+          const caminho = "orcamentos/" + oid + "/solicitacao-" + randomUUID();
+          await c.execute("INSERT INTO erp_arquivos (caminho, conteudo, tipo, tamanho) VALUES (?, ?, ?, ?)", [caminho, a.bytes, a.tipo, a.tamanho]);
+          await c.execute("INSERT INTO orc_anexos (orcamento_id, cotacao_id, nome, tipo, tamanho, caminho, usuario_id, criado_em) VALUES (?, NULL, ?, ?, ?, ?, ?, ?)",
+            [oid, a.nome, a.tipo, a.tamanho, caminho, u().id, now]);
+        }
+        await c.commit();
+      }
+    } catch (e) {
+      await c.rollback();
+      throw e;
+    } finally { await c.close(); }
+    if (duplicada) {
+      flash("Este mesmo pedido já foi recebido nas últimas 24 horas.", "erro");
+      return redirect("/erp/orcamentos/geral");
+    }
+    await historico(oid, "Solicitação interna criada.");
+    flash("Solicitação registrada no Kanban.", "ok");
     return redirect(url_for("orcamentos.ver", { slug, oid }));
   });
-
   // ── Detalhe ──
   get("orcamentos.ver", "/orcamentos/<slug>/<int:oid>", async (slug: string, oid: number) => {
     const e = await empresa(slug);
@@ -311,6 +403,14 @@ export function registrar() {
       d.categorias(slug, "despesa"), d.centros(slug), d.contas(slug, true),
       q("SELECT id, nome, documento FROM financas_pessoas WHERE empresa_slug = ? AND ativo = 1 AND tipo IN ('fornecedor', 'ambos') ORDER BY nome", [slug]),
     ]);
+    const pedidoInternoRaw = await q1("SELECT * FROM orc_solicitacoes_internas WHERE orcamento_id = ?", [oid]);
+    const pedido_interno = pedidoInternoRaw ? {
+      ...pedidoInternoRaw,
+      obra_nome: pedidoInternoRaw.obra === "outro" ? "Outra obra · " + pedidoInternoRaw.obra_outro : (OBRA_NOME[pedidoInternoRaw.obra] || pedidoInternoRaw.obra),
+      materiais: jsonArray(pedidoInternoRaw.materiais),
+      andares: jsonArray(pedidoInternoRaw.andares),
+      prazo_desejado_br: d.data_br(pedidoInternoRaw.prazo_desejado),
+    } : null;
     const menor = cots.length ? Math.min(...cots.map((c: any) => Number(c.valor) + Number(c.frete))) : 0;
     for (const c of cots) {
       c.total = Number(c.valor) + Number(c.frete);
@@ -343,7 +443,7 @@ export function registrar() {
     const lancs = o.lancamento_ids ? await q(`SELECT id, descricao, valor, vencimento FROM financas_lancamentos WHERE id IN (${String(o.lancamento_ids).split(",").filter(Boolean).map(() => "?").join(",") || "0"})`,
       String(o.lancamento_ids).split(",").filter(Boolean).map(Number)) : [];
     return render_template("orcamentos/orcamento.html", await ctx(e, "quadro", {
-      o, cots, menor, anexos: anexos.filter((a: any) => !a.cotacao_id),
+      o, pedido_interno, cots, menor, anexos: anexos.filter((a: any) => !a.cotacao_id),
       arquivos: anexos.map((a: any) => ({ ...a, fornecedor: a.cotacao_id ? (cots.find((c: any) => c.id === a.cotacao_id)?.nome ?? "") : "" })).reverse(), itens, mapa, n_etapas_nomes: [...new Set(itens.map((i: any) => i.etapa).filter(Boolean))], hist, usuarios, categorias, centros, contas, fornecedores, lancs,
       venc: cots.find((c: any) => c.vencedora) ?? null, FORMAS: d.FORMAS, BANCOS: d.BANCOS, CONTA_TIPOS: d.CONTA_TIPOS, PIX_TIPOS: d.PIX_TIPOS,
     }));
@@ -644,10 +744,12 @@ export function registrar() {
   route("orcamentos.excluir", "/orcamentos/<slug>/<int:oid>/excluir", ["POST"], async (slug: string, oid: number) => {
     await empresa(slug);
     csrf();
-    const o = await orc_ou_404(slug, oid);
-    if (o.status === "lancado") { flash("Orçamento já lançado no contas a pagar não pode ser excluído.", "erro"); return redirect(url_for("orcamentos.ver", { slug, oid })); }
-    await run("DELETE FROM orc_orcamentos WHERE id = ?", [oid]);
-    flash("Orçamento excluído.", "ok");
-    return redirect(url_for("orcamentos.quadro", { slug }));
+    await orc_ou_404(slug, oid);
+    const restaurar = request().form.get("acao") === "restaurar";
+    const marca = restaurar ? null : agora();
+    await run("UPDATE orc_orcamentos SET arquivado_em = ? WHERE id = ?", [marca, oid]);
+    await historico(oid, restaurar ? "Orçamento restaurado ao Kanban." : "Orçamento arquivado.");
+    flash(restaurar ? "Orçamento restaurado no Kanban." : "Orçamento arquivado. Você pode restaurá-lo na área de arquivados.", "ok");
+    return redirect("/erp/orcamentos/geral");
   });
 }
