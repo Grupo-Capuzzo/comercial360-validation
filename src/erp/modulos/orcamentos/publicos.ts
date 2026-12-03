@@ -10,11 +10,10 @@ import { lerArquivo, salvarArquivo } from "../../core/arquivos";
 import * as portal from "../portal";
 import * as d from "../financas/dados";
 import { NOME_ETAPA, statusKanbanValido } from "./etapas";
-import { dataBr, isoDate, jsonArray, temAndarObrigatorio } from "./solicitacao-format";
+import { ANDARES, MATERIAIS, OBRAS, URGENCIAS, dataBr, isoDate, jsonArray, temAndarObrigatorio } from "./solicitacao-format";
+import { assinaturaSolicitacao, limiteDuplicidade24h, solicitacaoDuplicadaEm24h } from "./deduplicacao";
+import * as gmail from "../../base/gmail_integration";
 
-const MATERIAIS = ["Hidráulico", "Elétrico", "Alvenaria/Construção", "Pintura", "Revestimento/Acabamento", "Climatização", "Esquadrias", "Iluminação", "Ferramentas", "Outro"];
-const ANDARES = ["Subsolo", "Térreo", "1º andar", "2º andar", "3º andar", "4º andar", "5º andar"];
-const URGENCIAS = ["baixa", "normal", "alta", "critica"];
 const URGENCIA_NOME: Record<string, string> = { baixa: "Baixa", normal: "Normal", alta: "Alta", critica: "Crítica" };
 const ETAPAS_PUBLICAS = ["recebido", "analise", "cotando", "preparando", "disponivel", "encerrado"];
 const ETAPA_NOME: Record<string, string> = {
@@ -83,7 +82,7 @@ function montarTokenEHash() {
   const token = tokenDoIdentificador(id);
   return { id, token, hash: dHash(token) };
 }
-function normalizarTelefone(v: string) {
+export function normalizarTelefone(v: string) {
   let n = String(v || "").replace(/\D/g, "");
   if (n.length === 10 || n.length === 11) n = "55" + n;
   if (!/^55\d{10,11}$/.test(n)) return "";
@@ -104,7 +103,7 @@ function getForm(name: string) { return String(request().form.get(name) ?? "").t
 function formPage(error = "") {
   return respostaPrivada(render_template("orcamentos/publico/solicitar.html", {
     erro: error, materiais: MATERIAIS, andares: ANDARES,
-    obras: [["ethernexus", "Ether Nexus"], ["grao", "Grão"], ["worldgym", "World Gym"], ["outro", "Outro"]],
+    obras: OBRAS,
   }));
 }
 function addEvent(c: any, id: number, autor: number | null, tipo: string, texto: string, compartilhado: boolean) {
@@ -129,7 +128,7 @@ function etapaPublicaDoKanban(status: string, publicada = false): string {
 }
 
 /** External submissions are displayed as cards in the same Kanban as internal budgets. */
-export async function listarSolicitacoesKanban(slugs: string[], busca = "", prioridade = "", responsavel: number | null = null, incluirOutraObra = false) {
+export async function listarSolicitacoesKanban(slugs: string[], busca = "", prioridade = "", responsavel: number | null = null, incluirOutraObra = false, mostrarArquivadas = false) {
   if (responsavel) return [];
   const escopo = [...new Set(slugs.filter((slug) => EMPRESAS.includes(slug)))];
   if (!escopo.length) return [];
@@ -139,6 +138,7 @@ export async function listarSolicitacoesKanban(slugs: string[], busca = "", prio
     FROM orc_pub_solicitacoes s
     JOIN orc_pub_lotes l ON l.id = s.lote_id
     WHERE (s.empresa_slug IN (${escopo.map(() => "?").join(",")}) OR (s.empresa_slug IS NULL AND s.obra = 'outro'))`;
+  sql += mostrarArquivadas ? " AND s.arquivado_em IS NOT NULL" : " AND s.arquivado_em IS NULL";
   if (prioridade && URGENCIAS.includes(prioridade)) { sql += " AND s.urgencia = ?"; p.push(prioridade); }
   if (busca) {
     sql += " AND (s.itens_quantidades ILIKE ? OR s.obra_outro ILIKE ? OR s.observacoes ILIKE ? OR l.contato_nome ILIKE ?)";
@@ -200,13 +200,16 @@ export function registrar() {
     const pedidos: any[] = [];
     for (const i of indexes) {
       const obra = String(form.get("obra_" + i) || "");
-      const obraOutro = String(form.get("obra_outro_" + i) || "").trim();
+      const obraOutro = obra === "outro" ? String(form.get("obra_outro_" + i) || "").trim() : "";
       const itens = String(form.get("itens_" + i) || "").trim();
-      const materiais = form.getlist("material_" + i).filter((x) => MATERIAIS.includes(x));
-      const materialOutro = String(form.get("material_outro_" + i) || "").trim();
-      const andares = form.getlist("andar_" + i).filter((x) => ANDARES.includes(x));
+      const materiais = Array.from(new Set(form.getlist("material_" + i).filter((x) => MATERIAIS.includes(x))));
+      const materialOutro = materiais.includes("Outro") ? String(form.get("material_outro_" + i) || "").trim() : "";
+      const andares = obra === "ethernexus" ? Array.from(new Set(form.getlist("andar_" + i).filter((x) => ANDARES.includes(x)))) : [];
       const prazo = String(form.get("prazo_" + i) || "").trim();
       const urgencia = String(form.get("urgencia_" + i) || "");
+      const prazoExplicacao = String(form.get("prazo_explicacao_" + i) || "").trim();
+      const loja = String(form.get("loja_" + i) || "").trim();
+      const observacoes = String(form.get("observacoes_" + i) || "").trim();
       const dataISO = /^\d{4}-\d{2}-\d{2}$/.test(prazo) ? new Date(prazo + "T00:00:00Z") : null;
       const parseData = !!dataISO && !Number.isNaN(dataISO.getTime()) && dataISO.toISOString().slice(0, 10) === prazo;
       if (!["ethernexus", "grao", "worldgym", "outro"].includes(obra) ||
@@ -215,17 +218,33 @@ export function registrar() {
           !parseData || !URGENCIAS.includes(urgencia)) {
         return formPage("Revise os campos obrigatórios de cada solicitação.");
       }
-      const anexos = (request().files.get("anexo_" + i) ?? []).filter((a: any) => a.filename && a.size > 0);
-      if (anexos.some((a: any) => a.size > MAX_ARQUIVO)) return formPage("Cada arquivo deve ter no máximo 15 MB.");
-      pedidos.push({
-        obra, obraOutro, itens, materiais, materialOutro, andares, prazo, urgencia,
-        prazoExplicacao: String(form.get("prazo_explicacao_" + i) || "").trim(),
-        loja: String(form.get("loja_" + i) || "").trim(),
-        observacoes: String(form.get("observacoes_" + i) || "").trim(),
-        anexos,
+      const uploads = (request().files.get("anexo_" + i) ?? []).filter((a: any) => a.filename && a.size > 0);
+      if (uploads.some((a: any) => a.size > MAX_ARQUIVO)) return formPage("Cada arquivo deve ter no máximo 15 MB.");
+      const anexos = uploads.map((arquivo: any) => {
+        const bytes = Buffer.from(arquivo.read());
+        const nome = String(arquivo.filename).slice(0, 200);
+        const tipo = arquivo.mimetype || "application/octet-stream";
+        return { arquivo, bytes, nome, tipo, tamanho: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
       });
+      const pedido: any = {
+        obra, obraOutro, itens, materiais, materialOutro, andares, prazo, urgencia,
+        prazoExplicacao, loja, observacoes, anexos,
+      };
+      pedido.entradaAssinatura = {
+        contato: { nome, telefone, email, whatsapp_opt_in: whatsappOptIn },
+        pedido: {
+          obra, obra_outro: obraOutro, itens_quantidades: itens, materiais, material_outro: materialOutro, andares,
+          prazo_desejado: prazo, prazo_explicacao: prazoExplicacao, urgencia,
+          loja_recomendada: loja, observacoes,
+        },
+        anexos: anexos.map((a) => ({ nome: a.nome, tipo: a.tipo, tamanho: a.tamanho, sha256: a.sha256 })),
+      };
+      pedido.assinatura = assinaturaSolicitacao(pedido.entradaAssinatura);
+      pedidos.push(pedido);
     }
-    const totalBytes = pedidos.reduce((s, p) => s + p.anexos.reduce((n: number, a: any) => n + a.size, 0), 0);
+    const hashes = pedidos.map((p) => p.assinatura);
+    if (new Set(hashes).size !== hashes.length) return formPage("Este envio contém solicitações idênticas. Remova uma delas e tente novamente.");
+    const totalBytes = pedidos.reduce((s, p) => s + p.anexos.reduce((n: number, a: any) => n + a.tamanho, 0), 0);
     if (totalBytes > MAX_ENVIO_ARQUIVOS) return formPage("Os arquivos deste envio ultrapassam a capacidade técnica de 48 MB.");
     let tokenData: ReturnType<typeof montarTokenEHash>;
     let trackingUrl = "";
@@ -233,34 +252,41 @@ export function registrar() {
     catch { return formPage("O serviço de acompanhamento ainda não está configurado. Tente novamente mais tarde."); }
     const c = await getConnection();
     let loteId = 0;
+    let duplicada = false;
     try {
       const lot = await c.execute(
         "INSERT INTO orc_pub_lotes (token_id, token_hash, contato_nome, contato_telefone, contato_email, whatsapp_opt_in, whatsapp_opt_in_em, whatsapp_opt_in_versao, criado_em, ip_hash, user_agent) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         [tokenData.id, tokenData.hash, nome, telefone, email, whatsappOptIn, whatsappOptIn ? agora() : null, whatsappOptIn ? "orcamentos-publicos-v1" : "", agora(), dHash((tokenSecret() || "ip") + ":" + request().remote_addr), request().user_agent.slice(0, 300)]);
       loteId = Number(lot.lastrowid);
-      for (const p of pedidos) {
-        const empresa = p.obra === "outro" ? null : p.obra;
-        const ins = await c.execute(
-          "INSERT INTO orc_pub_solicitacoes (lote_id, obra, obra_outro, itens_quantidades, materiais, material_outro, andares, prazo_desejado, prazo_explicacao, urgencia, loja_recomendada, observacoes, status_interno, etapa_publica, kanban_status, empresa_slug, criado_em, atualizado_em) " +
-          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'triagem', 'recebido', 'entrada', ?, ?, ?)",
-          [loteId, p.obra, p.obraOutro, p.itens, p.materiais, p.materialOutro, p.andares, p.prazo, p.prazoExplicacao, p.urgencia, p.loja, p.observacoes, empresa, agora(), agora()]);
-        const id = Number(ins.lastrowid);
-        await addEvent(c, id, null, "etapa", "Entrada", true);
-        for (const a of p.anexos) {
-          const path = "orcamentos-publicos/" + id + "/" + randomUUID();
-          const bytes = a.read();
-          await c.execute("INSERT INTO erp_arquivos (caminho, conteudo, tipo, tamanho) VALUES (?, ?, ?, ?)", [path, Buffer.from(bytes), a.mimetype || "application/octet-stream", bytes.length]);
-          await c.execute(
-            "INSERT INTO orc_pub_anexos (solicitacao_id, caminho, nome, tipo, tamanho, compartilhado, criado_em) VALUES (?, ?, ?, ?, ?, false, ?)",
-            [id, path, String(a.filename).slice(0, 200), a.mimetype || "application/octet-stream", a.size, agora()]);
+      duplicada = await solicitacaoDuplicadaEm24h(c, pedidos.map((p) => ({ hash: p.assinatura, entrada: p.entradaAssinatura })), limiteDuplicidade24h());
+      if (duplicada) {
+        await c.rollback();
+      } else {
+        for (const p of pedidos) {
+          const empresa = p.obra === "outro" ? null : p.obra;
+          const ins = await c.execute(
+            "INSERT INTO orc_pub_solicitacoes (lote_id, obra, obra_outro, itens_quantidades, materiais, material_outro, andares, prazo_desejado, prazo_explicacao, urgencia, loja_recomendada, observacoes, solicitacao_hash, status_interno, etapa_publica, kanban_status, empresa_slug, criado_em, atualizado_em) " +
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'triagem', 'recebido', 'entrada', ?, ?, ?)",
+            [loteId, p.obra, p.obraOutro, p.itens, p.materiais, p.materialOutro, p.andares, p.prazo, p.prazoExplicacao, p.urgencia, p.loja, p.observacoes, p.assinatura, empresa, agora(), agora()]);
+          const id = Number(ins.lastrowid);
+          await addEvent(c, id, null, "etapa", "Entrada", true);
+          for (const a of p.anexos) {
+            const path = "orcamentos-publicos/" + id + "/" + randomUUID();
+            await c.execute("INSERT INTO erp_arquivos (caminho, conteudo, tipo, tamanho) VALUES (?, ?, ?, ?)", [path, a.bytes, a.tipo, a.tamanho]);
+            await c.execute(
+              "INSERT INTO orc_pub_anexos (solicitacao_id, caminho, nome, tipo, tamanho, compartilhado, criado_em) VALUES (?, ?, ?, ?, ?, false, ?)",
+              [id, path, a.nome, a.tipo, a.tamanho, agora()]);
+          }
+          if (whatsappOptIn) await enqueue(c, loteId, id, "whatsapp", "recebido", telefone, "lote:" + loteId + ":recebido:whatsapp");
         }
-        if (whatsappOptIn) await enqueue(c, loteId, id, "whatsapp", "recebido", telefone, "lote:" + loteId + ":recebido:whatsapp");
+        await enqueue(c, loteId, null, "email", "recebido", email, "lote:" + loteId + ":recebido:email");
+        await c.commit();
       }
-      await c.commit();
     } catch (e) {
       await c.rollback();
       throw e;
     } finally { await c.close(); }
+    if (duplicada) return formPage("Este mesmo pedido já foi recebido nas últimas 24 horas.");
     // A fila é gravada antes do envio. Falhas ficam disponíveis para repetição pelo worker.
     agendarFila();
     return respostaPrivada(render_template("orcamentos/publico/confirmacao.html", {
@@ -408,6 +434,16 @@ export function registrar() {
     } finally { await c.close(); }
     return jsonify({ ok: true });
   });
+  post("orc_pub.arquivar", "/orcamentos/solicitacoes/<int:sid>/arquivar", async (sid: number) => {
+    const u = exigirAcessoFila(); portal.checar_csrf();
+    const s = await obterSolicitacao(sid);
+    if (!(await podeVerSolicitacao(u, s))) abort(403);
+    const restaurar = getForm("acao") === "restaurar";
+    await run("UPDATE orc_pub_solicitacoes SET arquivado_em = ?, atualizado_em = ? WHERE id = ?", [restaurar ? null : agora(), agora(), sid]);
+    flash(restaurar ? "Solicitação restaurada no Kanban." : "Solicitação arquivada. Você pode restaurá-la na área de arquivados.", "ok");
+    return redirect("/erp/orcamentos/geral");
+  });
+
   post("orc_pub.nota", "/orcamentos/solicitacoes/<int:sid>/nota", async (sid: number) => {
     const u = exigirAcessoFila(); portal.checar_csrf();
     const s = await obterSolicitacao(sid);
@@ -532,7 +568,7 @@ export function registrar() {
       flash("Escreva os detalhes ou anexe uma proposta antes de liberar a resposta.", "erro");
       return redirectDetalhe(sid);
     }
-    const lote = await q1("SELECT l.id, l.contato_telefone, l.whatsapp_opt_in, l.whatsapp_opt_out_em FROM orc_pub_solicitacoes s JOIN orc_pub_lotes l ON l.id = s.lote_id WHERE s.id = ?", [sid]);
+    const lote = await q1("SELECT l.id, l.contato_telefone, l.contato_email, l.whatsapp_opt_in, l.whatsapp_opt_out_em FROM orc_pub_solicitacoes s JOIN orc_pub_lotes l ON l.id = s.lote_id WHERE s.id = ?", [sid]);
     if (!lote) abort(404);
     const c = await getConnection();
     const publicadoEm = agora();
@@ -552,6 +588,7 @@ export function registrar() {
       await c.execute("INSERT INTO orc_pub_eventos (solicitacao_id, autor_id, tipo, texto, compartilhado, criado_em) VALUES (?, ?, 'etapa', 'Propostas disponibilizadas', true, ?)",
         [sid, u.id, publicadoEm]);
       if (lote.whatsapp_opt_in && !lote.whatsapp_opt_out_em) await enqueue(c, Number(lote.id), sid, "whatsapp", "resposta", lote.contato_telefone, "publicacao:" + eventId + ":whatsapp");
+      await enqueue(c, Number(lote.id), sid, "email", "resposta", lote.contato_email, "publicacao:" + eventId + ":email");
       await c.commit();
     } catch (e) {
       await c.rollback();
@@ -608,42 +645,48 @@ async function obterSolicitacao(id: number) {
 }
 
 /** Durable worker endpoint: rows are claimed atomically and can be retried after failures. */
+export function mensagemEmailOrcamento(evento: string, nome: string, link: string) {
+  const pronto = evento === "resposta";
+  return {
+    assunto: pronto ? "Seu orçamento está pronto para consulta" : "Recebemos sua solicitação de orçamento",
+    corpo: pronto
+      ? "Olá " + nome + ",\n\nA resposta ao seu pedido de orçamento está disponível para consulta neste link:\n" + link + "\n\nAtenciosamente,\nGrupo Capuzzo"
+      : "Olá " + nome + ",\n\nRecebemos sua solicitação de orçamento. Você pode acompanhar o andamento pelo link abaixo:\n" + link + "\n\nAtenciosamente,\nGrupo Capuzzo",
+  };
+}
+
+/** Durable worker endpoint: rows are claimed atomically and can be retried after failures. */
 export async function processarFila(max = 10) {
   let enviados = 0, falhas = 0;
-  await run(
-    "UPDATE orc_pub_notificacoes SET estado = 'ignorado', erro = 'Envio por e-mail em espera.', atualizado_em = ? " +
-    "WHERE canal = 'email' AND estado IN ('pendente','falha','enviando')",
-    [agora()],
-  );
   for (let i = 0; i < Math.min(Math.max(max, 1), 50); i++) {
     const requeueBefore = new Date(Date.now() - 15 * 60 * 1000).toISOString().slice(0, 19).replace("T", " ");
     const job = await q1(
-      "WITH alvo AS (SELECT id FROM orc_pub_notificacoes WHERE canal = 'whatsapp' AND tentativas < 8 AND ((estado IN ('pendente','falha') AND proxima_tentativa_em <= ?) OR (estado = 'enviando' AND atualizado_em <= ?)) ORDER BY criado_em, id FOR UPDATE SKIP LOCKED LIMIT 1) " +
+      "WITH alvo AS (SELECT id FROM orc_pub_notificacoes WHERE canal IN ('whatsapp','email') AND tentativas < 8 AND ((estado IN ('pendente','falha') AND proxima_tentativa_em <= ?) OR (estado = 'enviando' AND atualizado_em <= ?)) ORDER BY criado_em, id FOR UPDATE SKIP LOCKED LIMIT 1) " +
       "UPDATE orc_pub_notificacoes n SET estado = 'enviando', tentativas = n.tentativas + 1, atualizado_em = ? FROM alvo WHERE n.id = alvo.id RETURNING n.*",
       [agora(), requeueBefore, agora()]);
     if (!job) break;
     try {
-      if (job.canal === "email") {
-        await run("UPDATE orc_pub_notificacoes SET estado = 'ignorado', erro = 'Envio por e-mail em espera.', atualizado_em = ? WHERE id = ?", [agora(), job.id]);
-        continue;
-      }
-      const lot = await q1("SELECT token_id, contato_nome, whatsapp_opt_out_em FROM orc_pub_lotes WHERE id = ?", [job.lote_id]);
+      const lot = await q1("SELECT token_id, contato_nome, contato_email, whatsapp_opt_in, whatsapp_opt_out_em FROM orc_pub_lotes WHERE id = ?", [job.lote_id]);
       if (!lot) throw new Error("lote indisponível");
-      if (job.canal === "whatsapp" && lot.whatsapp_opt_out_em) {
-        await run("UPDATE orc_pub_notificacoes SET estado = 'ignorado', atualizado_em = ? WHERE id = ?", [agora(), job.id]);
-        continue;
-      }
       const link = linkAcompanhamento(lot.token_id);
-      await enviarWhatsApp(job.destinatario, job.evento, lot.contato_nome, link);
+      if (job.canal === "email") {
+        const mensagem = mensagemEmailOrcamento(job.evento, lot.contato_nome, link);
+        await gmail.send_gmail_message(job.destinatario || lot.contato_email, mensagem.assunto, mensagem.corpo);
+      } else {
+        if (!lot.whatsapp_opt_in || lot.whatsapp_opt_out_em) {
+          await run("UPDATE orc_pub_notificacoes SET estado = 'ignorado', erro = NULL, atualizado_em = ? WHERE id = ?", [agora(), job.id]);
+          continue;
+        }
+        await enviarWhatsApp(job.destinatario, job.evento, lot.contato_nome, link);
+      }
       await run("UPDATE orc_pub_notificacoes SET estado = 'enviado', erro = NULL, enviado_em = ?, atualizado_em = ? WHERE id = ?", [agora(), agora(), job.id]);
       enviados++;
-    } catch (e: any) {
+    } catch {
       const attempt = Number(job.tentativas || 1);
       const delayMinutes = Math.min(60, Math.pow(2, Math.max(attempt - 1, 0)));
-      const raw = String(e?.message || "");
-      const msg = raw.includes("não configurada") ? "Provedor de notificação não configurado."
-        : /HTTP \d+/.test(raw) ? raw.match(/HTTP \d+/)?.[0] + " retornado pelo provedor."
-        : "Falha do provedor de notificação.";
+      const msg = job.canal === "email"
+        ? "Falha ao enviar e-mail. Verifique a conexão do Gmail."
+        : "Falha ao enviar a atualização por WhatsApp.";
       await run("UPDATE orc_pub_notificacoes SET estado = 'falha', erro = ?, proxima_tentativa_em = ?, atualizado_em = ? WHERE id = ?",
         [msg, new Date(Date.now() + delayMinutes * 60000).toISOString().slice(0, 19).replace("T", " "), agora(), job.id]);
       falhas++;
@@ -651,7 +694,6 @@ export async function processarFila(max = 10) {
   }
   return { enviados, falhas };
 }
-
 async function enviarWhatsApp(to: string, evento: string, nome: string, link: string) {
   const access = process.env.WHATSAPP_ACCESS_TOKEN || "";
   const phoneId = process.env.WHATSAPP_PHONE_NUMBER_ID || "";
