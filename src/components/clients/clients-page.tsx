@@ -67,6 +67,16 @@ function clientField(value: string | null) {
   return value?.trim() || "Não cadastrado";
 }
 
+function moneyField(value: number | null, canViewValues: boolean) {
+  if (!canViewValues) return "Sem permissão";
+  if (value === null || !Number.isFinite(value)) return "Sem informação";
+  return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 2 }).format(value);
+}
+
+function valueField(value: number | null | undefined) {
+  return value === null || value === undefined || !Number.isFinite(value) ? "—" : value.toLocaleString("pt-BR", { maximumFractionDigits: 2 });
+}
+
 export function ClientsPage() {
   const scope = useCrmScope();
 
@@ -423,7 +433,7 @@ export function ClientsPage() {
           }}
           role="dialog"
         >
-          <section className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-[var(--crm-border)] bg-[var(--crm-surface)] p-5 text-[var(--brand-text)] shadow-2xl sm:p-7">
+          <section className="max-h-[92vh] w-full max-w-6xl overflow-y-auto rounded-2xl border border-[var(--crm-border)] bg-[var(--crm-surface)] p-5 text-[var(--brand-text)] shadow-2xl sm:p-7">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--brand-accent-dark)]">Ficha do cliente</p>
@@ -457,6 +467,82 @@ export function ClientsPage() {
                     <a className="inline-flex min-h-10 items-center justify-center rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white hover:bg-emerald-700" href={whatsappUrl(selectedClient.whatsapp)!} rel="noreferrer" target="_blank">Abrir conversa com o cliente</a>
                   ) : <span className="rounded-xl bg-[var(--brand-bg)] px-4 py-3 text-xs text-[var(--crm-muted)]">O telefone do cliente não está cadastrado.</span>}
                   <a className="inline-flex min-h-10 items-center justify-center rounded-xl border border-[var(--crm-border)] px-4 text-sm font-semibold text-[var(--brand-text)] hover:bg-[var(--brand-bg)]" href={`https://wa.me/556140429355?text=${encodeURIComponent(`Olá, preciso falar sobre o atendimento de ${selectedClient.nome_completo ?? "um cliente"}.`)}`} rel="noreferrer" target="_blank">Abrir canal da empresa · (61) 4042-9355</a>
+                </div>
+
+                <div className="mt-7 grid gap-4 xl:grid-cols-2">
+                  <section className="rounded-2xl border border-[var(--crm-border)] p-4">
+                    <h3 className="font-semibold">Produtos e contratos no Grupo</h3>
+                    <p className="mt-1 text-xs text-[var(--crm-muted)]">Cada status pertence ao vínculo daquele produto; o status geral do cadastro é independente.</p>
+                    <div className="mt-3 space-y-2">
+                      {(selectedClient.products ?? []).length ? selectedClient.products.map((product, index) => (
+                        <article className="rounded-xl bg-[var(--brand-bg)] p-3" key={`${product.produto_id}-${product.data_inicio ?? index}-${index}`}>
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div><p className="font-semibold">{product.produto_nome}</p><p className="text-xs text-[var(--crm-muted)]">{product.empresa_nome} · {product.produto_codigo}</p></div>
+                            <span className="rounded-full border border-[var(--crm-border)] px-2.5 py-1 text-xs font-semibold">{product.status || "Situação não informada"}</span>
+                          </div>
+                          <p className="mt-2 text-xs text-[var(--crm-muted)]">Início: {dateLabel(product.data_inicio)} · Encerramento: {dateLabel(product.data_fim)} · Vencimento: {dateLabel(product.data_vencimento)}</p>
+                          {product.valor_referencia !== null ? <p className="mt-1 text-xs">Valor de referência: {moneyField(product.valor_referencia, selectedClient.can_view_values)}</p> : null}
+                          {product.fontes?.length ? <div className="mt-2 space-y-1 border-t border-[var(--crm-border)] pt-2">{product.fontes.map((source, sourceIndex) => <p className="break-words text-[11px] text-[var(--crm-muted)]" key={`${source.fonte}-${source.tabela_origem}-${sourceIndex}`}>Fonte {source.fonte} · {source.papel} · {source.tabela_origem}{source.status_origem ? ` · ${source.status_origem}` : ""}{source.referencia ? ` · ref. ${source.referencia}` : ""}</p>)}</div> : null}
+                        </article>
+                      )) : <p className="rounded-xl bg-[var(--brand-bg)] p-3 text-sm text-[var(--crm-muted)]">Nenhum vínculo de produto visível neste escopo.</p>}
+                    </div>
+                  </section>
+
+                  <section className="rounded-2xl border border-[var(--crm-border)] p-4">
+                    <h3 className="font-semibold">Posição atual de investimentos</h3>
+                    <p className="mt-1 text-xs text-[var(--crm-muted)]">Posição usada pelo consolidado atual, com empresa, referência e fonte.</p>
+                    <div className="mt-3 space-y-2">
+                      {(selectedClient.current_positions ?? []).length ? selectedClient.current_positions.map((position, index) => (
+                        <article className="rounded-xl bg-[var(--brand-bg)] p-3" key={`${position.produto_codigo}-${index}`}>
+                          <div className="flex flex-wrap items-start justify-between gap-2"><div><p className="font-semibold">{position.produto_nome}</p><p className="text-xs text-[var(--crm-muted)]">{position.fonte || "Fonte não informada"} · referência {dateLabel(position.data_referencia)}</p></div><span className="text-xs">{position.status_origem || "Status não informado"}</span></div>
+                          <dl className="mt-2 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+                            <DetailField label="Cotas" value={valueField(position.numero_cotas_ativas)} />
+                            <DetailField label="Principal / valor ativo" value={moneyField(position.valor_ativo ?? position.montante ?? position.saldo_final, selectedClient.can_view_values)} />
+                            <DetailField label="Rendimento informado" value={moneyField(position.rendimento, selectedClient.can_view_values)} />
+                            <DetailField label="Rentabilidade informada" value={position.rentabilidade === null ? "Sem informação" : `${valueField(position.rentabilidade)}%`} />
+                          </dl>
+                        </article>
+                      )) : <p className="rounded-xl bg-[var(--brand-bg)] p-3 text-sm text-[var(--crm-muted)]">{selectedClient.can_view_values ? "Não há posição atual conciliada nesta fonte para o cliente." : "Este perfil pode ver os vínculos, mas não possui permissão para a projeção financeira atual."}</p>}
+                    </div>
+                    <p className="mt-3 text-[11px] leading-5 text-[var(--crm-muted)]">{selectedClient.portfolio_note}</p>
+                  </section>
+
+                  {selectedClient.servopa_contracts?.length ? (
+                    <section className="rounded-2xl border border-[var(--crm-border)] p-4 xl:col-span-2">
+                      <h3 className="font-semibold">Consórcios · contratos Servopa</h3>
+                      <div className="mt-3 space-y-2">
+                        {selectedClient.servopa_contracts.map((contract) => (
+                          <article className="rounded-xl bg-[var(--brand-bg)] p-3" key={contract.contrato}>
+                            <div className="flex flex-wrap items-start justify-between gap-2"><div><p className="font-semibold">Contrato {contract.contrato} · Grupo {contract.grupo ?? "—"} · Cota {contract.cota || "—"}</p><p className="text-xs text-[var(--crm-muted)]">{contract.produto || "Consórcio"}{contract.segmento ? ` · ${contract.segmento}` : ""} · venda {dateLabel(contract.data_venda)}</p></div><span className="rounded-full border border-[var(--crm-border)] px-2.5 py-1 text-xs font-semibold">{contract.status || "Situação não informada"}</span></div>
+                            <dl className="mt-2 grid gap-2 text-xs sm:grid-cols-3"><DetailField label="Crédito" value={moneyField(contract.credito, selectedClient.can_view_values)} /><DetailField label="Parcela" value={moneyField(contract.parcela, selectedClient.can_view_values)} /><DetailField label="Contemplado / alienado" value={`${contract.contemplado || "Não informado"} / ${contract.alienado || "Não informado"}`} /></dl>
+                            <div className="mt-2 flex flex-wrap gap-2 text-xs text-[var(--crm-muted)]"><span>Seguro: {contract.seguro || "—"}</span><span>Flex: {contract.flex || "—"}</span><span>Contemplação: {dateLabel(contract.data_contemplacao)}</span><span>Cancelamento: {dateLabel(contract.data_cancelamento)}</span></div>
+                            {contract.inadimplencia ? <p className="mt-2 rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs text-amber-950">Atraso registrado {contract.inadimplencia.ativa ? "na lista ativa" : "no histórico"}: {valueField(contract.inadimplencia.parcelas)} parcela(s) · {moneyField(contract.inadimplencia.valor_em_atraso, selectedClient.can_view_values)} · última ocorrência {dateLabel(contract.inadimplencia.ultima_ocorrencia)}.</p> : null}
+                          </article>
+                        ))}
+                      </div>
+                    </section>
+                  ) : null}
+
+                  <section className="rounded-2xl border border-[var(--crm-border)] p-4">
+                    <h3 className="font-semibold">Negociações abertas e encerradas</h3>
+                    <div className="mt-3 space-y-2">
+                      {(selectedClient.opportunities ?? []).length ? selectedClient.opportunities.map((opportunity) => <article className="rounded-xl bg-[var(--brand-bg)] p-3 text-sm" key={opportunity.oportunidade_id}><p className="font-semibold">{opportunity.produto_nome || "Oportunidade"} · {opportunity.etapa_nome || "Etapa não informada"}</p><p className="mt-1 text-xs text-[var(--crm-muted)]">Valor potencial: {moneyField(opportunity.valor_potencial, selectedClient.can_view_values)} · próxima ação: {opportunity.proxima_acao || "Não cadastrada"}{opportunity.proxima_acao_em ? ` · ${dateLabel(opportunity.proxima_acao_em)}` : ""}</p>{opportunity.motivo_perda ? <p className="mt-1 text-xs">Motivo da perda: {opportunity.motivo_perda}</p> : null}</article>) : <p className="rounded-xl bg-[var(--brand-bg)] p-3 text-sm text-[var(--crm-muted)]">Nenhuma oportunidade vinculada no CRM para este cliente.</p>}
+                    </div>
+                    {(selectedClient.leads ?? []).length ? <><h4 className="mt-4 text-sm font-semibold">Histórico de leads</h4><div className="mt-2 space-y-2">{selectedClient.leads.map((lead) => <article className="rounded-xl border border-[var(--crm-border)] p-3 text-sm" key={lead.lead_id}><p className="font-semibold">{lead.produto_nome || "Lead"} · {lead.status || "Status não informado"}</p><p className="text-xs text-[var(--crm-muted)]">{lead.origem || "Origem não informada"} · {dateLabel(lead.data_entrada)} · objetivo: {lead.objetivo || "não informado"}</p><p className="text-xs text-[var(--crm-muted)]">Crédito: {lead.credito_desejado || "não informado"} · parcela: {lead.parcela_desejada || "não informada"}</p></article>)}</div></> : null}
+                  </section>
+
+                  <section className="rounded-2xl border border-[var(--crm-border)] p-4">
+                    <h3 className="font-semibold">Eventos contratuais</h3>
+                    <div className="mt-3 space-y-2">
+                      {(selectedClient.contract_events ?? []).length ? selectedClient.contract_events.map((event, index) => <article className="rounded-xl bg-[var(--brand-bg)] p-3 text-sm" key={`${event.referencia}-${index}`}><p className="font-semibold">{event.produto_nome} · {event.evento}</p><p className="mt-1 text-xs text-[var(--crm-muted)]">{event.empresa_nome} · {dateLabel(event.data)} · {event.status || "Status não informado"} · {event.fonte}{event.referencia ? ` · ref. ${event.referencia}` : ""}</p>{event.valor !== null ? <p className="mt-1 text-xs">Valor do evento: {moneyField(event.valor, selectedClient.can_view_values)}</p> : null}</article>) : <p className="rounded-xl bg-[var(--brand-bg)] p-3 text-sm text-[var(--crm-muted)]">Nenhum evento contratual foi vinculado a este cliente.</p>}
+                    </div>
+                  </section>
+
+                  <details className="rounded-2xl border border-[var(--crm-border)] p-4 xl:col-span-2">
+                    <summary className="cursor-pointer font-semibold">Histórico de posições da integração (até 100 registros)</summary>
+                    <p className="mt-2 text-xs text-[var(--crm-muted)]">Linhas de histórico para auditoria. Cada linha não representa necessariamente uma aquisição nova; não some esta lista.</p>
+                    <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[720px] text-left text-xs"><thead className="text-[var(--crm-muted)]"><tr>{["Produto", "Referência", "Cotas", "Principal", "Rendimento", "Movimentos", "Fonte / registro"].map((label) => <th className="p-2" key={label}>{label}</th>)}</tr></thead><tbody>{(selectedClient.investment_history ?? []).map((position, index) => <tr className="border-t border-[var(--crm-border)]" key={`${position.referencia}-${index}`}><td className="p-2">{position.produto_nome}</td><td className="p-2">{dateLabel(position.data_referencia)}</td><td className="p-2">{valueField(position.numero_cotas_ativas)}</td><td className="p-2">{moneyField(position.valor_ativo ?? position.montante ?? position.saldo_final, selectedClient.can_view_values)}</td><td className="p-2">{moneyField(position.rendimento, selectedClient.can_view_values)}</td><td className="p-2">Aportes {moneyField(position.aportes, selectedClient.can_view_values)} · retiradas {moneyField(position.saques, selectedClient.can_view_values)}</td><td className="p-2">{position.fonte || "—"}{position.referencia ? ` · ${position.referencia}` : ""}</td></tr>)}</tbody></table></div>
+                  </details>
                 </div>
               </>
             ) : null}

@@ -17,6 +17,8 @@ import type {
   CrmExecutiveMonth,
   CrmExecutiveProduct,
   CrmExecutiveStage,
+  AppPortfolioMetric,
+  AppPortfolioProductMetric,
   ExecutiveAmount,
   HealthPrimeExecutiveMetric,
   ServopaExecutiveMetric,
@@ -40,6 +42,12 @@ function count(value: number) {
 function sumAmounts(values: ExecutiveAmount[], canViewValues: boolean) {
   if (!canViewValues) return null;
   return values.reduce<number>((total, value) => total + (value ?? 0), 0);
+}
+
+function sumKnownAmounts(values: ExecutiveAmount[], canViewValues: boolean): ExecutiveAmount {
+  if (!canViewValues) return null;
+  const known = values.filter((value): value is number => value !== null && Number.isFinite(value));
+  return known.length ? known.reduce((total, value) => total + value, 0) : null;
 }
 
 function mergeStages(branches: CrmExecutiveBranch[], canViewValues: boolean) {
@@ -135,6 +143,50 @@ function mergeMonths(branches: CrmExecutiveBranch[], canViewValues: boolean) {
     }
   }
   return [...merged.values()].sort((a, b) => a.month.localeCompare(b.month));
+}
+
+function mergeAppPortfolio(branches: CrmExecutiveBranch[], canViewValues: boolean): AppPortfolioMetric | null {
+  const available = branches.map((branch) => branch.app_portfolio).filter((metric): metric is AppPortfolioMetric => Boolean(metric?.available));
+  if (!available.length) return null;
+
+  const products = new Map<string, AppPortfolioProductMetric>();
+  for (const metric of available) {
+    for (const product of metric.products ?? []) {
+      const current = products.get(product.code);
+      if (!current) {
+        products.set(product.code, { ...product });
+        continue;
+      }
+      current.customer_summaries += product.customer_summaries;
+      current.customers += product.customers;
+      current.active_quotas += product.active_quotas;
+      current.principal_value = sumKnownAmounts([current.principal_value, product.principal_value], canViewValues);
+      current.latest_reported_return = sumKnownAmounts([current.latest_reported_return, product.latest_reported_return], canViewValues);
+      current.source_rows += product.source_rows;
+      current.pending_source_rows += product.pending_source_rows;
+      current.active_source_rows += product.active_source_rows;
+      current.reserved_source_rows += product.reserved_source_rows;
+      current.closed_source_rows += product.closed_source_rows;
+      current.included_in_validated_subtotal &&= product.included_in_validated_subtotal;
+      current.requires_reconciliation ||= product.requires_reconciliation;
+      if (product.latest_reference && (!current.latest_reference || product.latest_reference > current.latest_reference)) current.latest_reference = product.latest_reference;
+    }
+  }
+
+  const pending = available.reduce((total, metric) => total + (metric.pending_source_rows ?? 0), 0);
+  const completeness = available.every((metric) => metric.complete === true);
+  return {
+    available: true,
+    financial_values_available: canViewValues,
+    source: available.map((metric) => metric.source).filter(Boolean).join(" · "),
+    customer_product_summaries: available.reduce((total, metric) => total + (metric.customer_product_summaries ?? 0), 0),
+    validated_subtotal: sumKnownAmounts(available.map((metric) => metric.validated_subtotal ?? null), canViewValues),
+    pending_source_rows: pending,
+    collected_at: available.map((metric) => metric.collected_at).filter((date): date is string => Boolean(date)).sort().at(-1) ?? null,
+    complete: completeness,
+    coverage_note: completeness ? "Posições atuais conciliadas para os produtos exibidos." : "Subtotal das posições conciliadas. A composição completa depende da revisão das linhas pendentes e das participações acionárias.",
+    products: [...products.values()].sort((a, b) => a.name.localeCompare(b.name, "pt-BR")),
+  };
 }
 
 function MetricCard({
@@ -378,6 +430,7 @@ export function CrmExecutiveDashboard({ context }: { context: CrmScopeContext })
   const proposalValue = totals.stages.find((stage) => stage.code.toUpperCase() === "PROPOSTA")?.value ?? null;
   const servopa = visibleBranches.find((branch) => branch.scope === "cred")?.servopa ?? null;
   const healthPrime = visibleBranches.find((branch) => branch.scope === "assessoria")?.health_prime ?? null;
+  const appPortfolio = mergeAppPortfolio(visibleBranches, data?.can_view_values ?? false);
   const canOpenCredProposalTool = (data?.branches ?? []).some((branch) => branch.scope === "cred");
   const maxStageCount = Math.max(1, ...totals.stages.map((stage) => stage.count));
   const maxMonthWon = Math.max(1, ...totals.months.map((month) => month.won_count));
@@ -662,6 +715,7 @@ export function CrmExecutiveDashboard({ context }: { context: CrmScopeContext })
 
           {servopa ? <ServopaPanel metric={servopa} monthlyAverage={monthlySalesAverage} canViewValues={data?.can_view_values ?? false} /> : null}
           {healthPrime ? <HealthPrimePanel metric={healthPrime} /> : null}
+          {appPortfolio ? <AppPortfolioPanel metric={appPortfolio} canViewValues={data?.can_view_values ?? false} /> : null}
 
           <p className="text-right text-[11px] text-[var(--crm-muted)]">
             Atualizado em {data?.generated_at ? new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" }).format(new Date(data.generated_at)) : "—"}
@@ -716,9 +770,44 @@ function HealthPrimePanel({ metric }: { metric: HealthPrimeExecutiveMetric }) {
       </div>
       <p className="mt-3 text-xs leading-5 text-[var(--crm-muted)]">
         Fonte: {metric.source ?? "D4 · assinados_investimento"}; data: {metric.date_field ?? "data_inicio_origem"}. Último registro: {latestDate}.
-        {missingStatuses ? ` A origem não informa o status em ${count(missingStatuses)} registro(s); “ativos hoje” e “cancelados / inativos” usam a situação atual do vínculo no CRM.` : ""}
-        {" "}Os valores financeiros não constam nessa fonte. O saldo de cotas ativas do app é outra medida e não é misturado nesta contagem.
+        {missingStatuses ? ` ${count(missingStatuses)} contrato(s) ficaram sem situação confirmada na vigência do D4 (revisão ou correspondência ambígua por CPF e data).` : ""}
+        {" "}Contratos é a produção registrada na data do evento. A posição de cotas do app aparece em um indicador separado.
       </p>
+    </Panel>
+  );
+}
+
+function AppPortfolioPanel({ metric, canViewValues }: { metric: AppPortfolioMetric; canViewValues: boolean }) {
+  const products = metric.products ?? [];
+  return (
+    <Panel title="Investimentos · Grupo Capuzzo App" description="Posição mais recente por cliente e produto no consolidado do Comercial 360. Produção contratual D4, cotas, principal e rendimento são medidas distintas.">
+      <div className="grid gap-3 sm:grid-cols-3">
+        <MiniMetric label="Resumos cliente-produto" value={count(metric.customer_product_summaries ?? 0)} />
+        <MiniMetric label="Subtotal conciliado" value={canViewValues ? amount(metric.validated_subtotal ?? null) : "Sem permissão de valores"} />
+        <MiniMetric label="Registros pendentes" value={count(metric.pending_source_rows ?? 0)} />
+      </div>
+      {products.length ? (
+        <div className="mt-4 overflow-x-auto">
+          <table className="w-full min-w-[760px] text-left text-sm">
+            <thead className="text-xs text-[var(--crm-muted)]"><tr>
+              {["Produto", "Clientes com registro", "Cotas ativas", "Principal na posição", "Rendimento informado", "Referência", "Conciliação"].map((label) => <th className="p-2" key={label}>{label}</th>)}
+            </tr></thead>
+            <tbody>{products.map((product) => (
+              <tr className="border-t border-[var(--crm-border)]" key={product.code}>
+                <td className="p-2 font-semibold text-[var(--brand-text)]">{product.name}<span className="block text-[11px] font-normal text-[var(--crm-muted)]">{count(product.source_rows)} linhas de origem</span></td>
+                <td className="p-2">{count(product.customers)}</td>
+                <td className="p-2">{count(product.active_quotas)}</td>
+                <td className="p-2">{canViewValues ? (product.included_in_validated_subtotal ? amount(product.principal_value) : "Em revisão") : "Restrito"}</td>
+                <td className="p-2">{canViewValues ? amount(product.latest_reported_return) : "Restrito"}</td>
+                <td className="p-2">{product.latest_reference ? new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeZone: "UTC" }).format(new Date(`${product.latest_reference}T12:00:00Z`)) : "Sem data"}</td>
+                <td className="p-2"><span className={product.requires_reconciliation ? "rounded-full bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-900" : "rounded-full bg-emerald-100 px-2 py-1 text-xs font-semibold text-emerald-800"}>{product.pending_source_rows ? `${count(product.pending_source_rows)} pendente(s)` : product.requires_reconciliation ? "Revisar participação" : "Conciliado"}</span></td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      ) : <EmptyState message="Ainda não há posições App conciliadas para este escopo." />}
+      <p className="mt-3 rounded-xl bg-[var(--brand-bg)] p-3 text-xs leading-5 text-[var(--crm-muted)]">{metric.coverage_note} Rendimento informado é o valor da posição mais recente, não o acumulado pago. Registros históricos não são somados como novas aquisições. {metric.collected_at ? `Última coleta: ${new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" }).format(new Date(metric.collected_at))}.` : ""}</p>
+      {!canViewValues ? <p className="mt-2 text-xs text-[var(--crm-muted)]">Este perfil consulta quantidades e referências, sem permissão para valores financeiros.</p> : null}
     </Panel>
   );
 }
