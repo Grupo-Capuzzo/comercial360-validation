@@ -274,7 +274,7 @@ export function registrar() {
     const body = request().json;
     const token = String(body?.token || "");
     if (!/^[0-9a-f]{64}$/i.test(token)) return jsonPrivado({ erro: "Link inválido ou expirado." }, 404);
-    const lot = await q1("SELECT id, whatsapp_opt_out_em FROM orc_pub_lotes WHERE token_hash = ?", [dHash(token)]);
+    const lot = await q1("SELECT id, whatsapp_opt_in, whatsapp_opt_out_em FROM orc_pub_lotes WHERE token_hash = ?", [dHash(token)]);
     if (!lot) return jsonPrivado({ erro: "Link inválido ou expirado." }, 404);
     const solicitacoes = await q(
       "SELECT id, obra, obra_outro, prazo_desejado, urgencia, kanban_status, etapa_publica, resposta_publicada_texto, resposta_publicada_em FROM orc_pub_solicitacoes WHERE lote_id = ? ORDER BY id",
