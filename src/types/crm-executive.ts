@@ -75,8 +75,28 @@ export type ServopaProductMetric = {
 
 export type ServopaMonthMetric = {
   month: string;
+  buyers: number;
+  new_buyers: number;
   contracts: number;
   credit: ExecutiveAmount;
+};
+
+export type HealthPrimeMonthMetric = {
+  month: string;
+  contracts: number;
+  clients: number;
+  active_contracts: number;
+  inactive_contracts: number;
+  source_status_missing: number;
+};
+
+export type HealthPrimeExecutiveMetric = {
+  available: boolean;
+  reason?: string;
+  source?: string;
+  date_field?: string;
+  latest_contract_date?: string | null;
+  months: HealthPrimeMonthMetric[];
 };
 
 export type ServopaDelinquencyMetric = {
@@ -135,6 +155,7 @@ export type CrmExecutiveBranch = {
   loss_reasons: CrmExecutiveLossReason[];
   months: CrmExecutiveMonth[];
   servopa: ServopaExecutiveMetric | null;
+  health_prime?: HealthPrimeExecutiveMetric | null;
 };
 
 export type CrmExecutiveDashboardData = {
