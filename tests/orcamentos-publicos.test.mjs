@@ -43,6 +43,11 @@ test("link privado mantém o token no endereço para reabrir e atualizar", async
   assert.doesNotMatch(html, /history\.replaceState/);
 });
 
+test("acompanhamento lê o consentimento para permitir desativar avisos do WhatsApp", async () => {
+  const source = await readFile(new URL("../src/erp/modulos/orcamentos/publicos.ts", import.meta.url), "utf8");
+  assert.match(source, /SELECT id, whatsapp_opt_in, whatsapp_opt_out_em FROM orc_pub_lotes WHERE token_hash/);
+});
+
 test("migração aditiva preenche e valida etapa do Kanban", async () => {
   const sql = await readFile(new URL("../supabase/migrations/20261203140000_erp_orcamentos_kanban.sql", import.meta.url), "utf8");
   const db = new PGlite();
