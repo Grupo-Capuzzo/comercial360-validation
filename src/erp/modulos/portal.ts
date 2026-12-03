@@ -69,7 +69,7 @@ for (const e of EMPRESAS) {
   }
   // Orçamentos (cotações de fornecedores → aprovação → contas a pagar)
   if (["ethernexus", "grao", "worldgym"].includes(e.slug)) {
-    e.modulos.push({ id: "orcamentos", nome: "Orçamentos", icone: "receipt_long", desc: "Cotações com fornecedores, aprovação e lançamento no contas a pagar.", destino: `/orcamentos/${e.slug}/` });
+      e.modulos.push({ id: "orcamentos", nome: "Orçamentos", icone: "receipt_long", desc: "Orçamentos internos e solicitações de clientes em um único quadro.", destino: "/orcamentos/geral" });
   }
 }
 export const EMPRESAS_POR_SLUG: Record<string, any> = Object.fromEntries(EMPRESAS.map((e) => [e.slug, e]));
@@ -82,7 +82,7 @@ const SLUGS_FIXOS = new Set(EMPRESAS.map((e) => e.slug));
 export const MODULOS_PADRAO: Record<string, (slug: string) => any> = {
   financas: (slug) => ({ id: "financas", nome: "Finanças", icone: "payments", desc: "Contas a pagar e receber, extrato, conciliação, fluxo de caixa e DRE.", destino: `/financas/${slug}/` }),
   comercial: () => ({ id: "comercial", nome: "Comercial", icone: "handshake", desc: "Clientes, oportunidades e funil de vendas da empresa. Em preparação: será ligado ao Comercial (CRM) do Grupo.", destino: null, status: "construcao" }),
-  orcamentos: (slug) => ({ id: "orcamentos", nome: "Orçamentos", icone: "receipt_long", desc: "Cotações com fornecedores, aprovação e lançamento no contas a pagar.", destino: `/orcamentos/${slug}/` }),
+  orcamentos: () => ({ id: "orcamentos", nome: "Orçamentos", icone: "receipt_long", desc: "Orçamentos internos e solicitações de clientes em um único quadro.", destino: "/orcamentos/geral" }),
 };
 export const FONTES = ["Montserrat", "Poppins", "Nunito", "Mulish", "Raleway", "Oswald", "Roboto Slab", "Lato", "Inter"];
 const COR = /^#[0-9a-f]{6}$/i;
@@ -330,7 +330,7 @@ export function registrar() {
     if (caminho === "/juridico" || caminho.startsWith("/juridico/")) return temAcessoJuridico(G.portal_user) ? null : abort(403);
     if (caminho.startsWith("/grupo") || caminho.startsWith("/logout") || caminho.startsWith("/inicio") || caminho.startsWith("/treinamentos") || caminho === "/crm-geral") return null;
     if (caminho.startsWith("/central/")) return G.portal_user.admin ? null : abort(403);
-    if (caminho === "/orcamentos/solicitacoes" || caminho.startsWith("/orcamentos/solicitacoes/")) {
+    if (caminho === "/orcamentos/geral" || caminho === "/orcamentos/solicitacoes" || caminho.startsWith("/orcamentos/solicitacoes/")) {
       if (G.portal_user.admin) return null;
       for (const slug of ["ethernexus", "grao", "worldgym"]) {
         if (await pode_ver_modulo(G.portal_user, slug, "orcamentos")) return null;

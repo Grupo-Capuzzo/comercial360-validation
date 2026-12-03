@@ -2,12 +2,12 @@
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer">
 <title>Acompanhar orçamento</title><style>
-body{margin:0;padding:24px;background:#f3f4f1;color:#222;font:16px system-ui}.wrap{max-width:900px;margin:auto}.box,.card{background:#fff;border-radius:16px;padding:20px;margin:0 0 14px;box-shadow:0 3px 16px #10180d0d}h1{margin:0 0 8px}h2{font-size:1.15rem;margin:0 0 8px}p{white-space:pre-wrap;line-height:1.5;color:#4f574e}.muted{color:#687065;font-size:.86rem}.badge{display:inline-block;background:#ece8dd;color:#51472f;border-radius:99px;padding:5px 10px;font-size:.82rem;font-weight:700;margin:6px 5px 6px 0}button{border:1px solid #cfd4cc;background:#fff;border-radius:99px;padding:8px 12px;margin:5px;cursor:pointer;font:inherit}.error{color:#842d2d;background:#fff1ef;padding:12px;border-radius:8px}
-</style></head><body><main class="wrap"><section class="box"><h1>Acompanhamento privado</h1><p class="muted">Este link mostra somente as solicitações deste envio. A equipe publica aqui etapas, respostas e arquivos liberados.</p></section><div id="state" class="box">Carregando solicitações…</div><div id="items"></div></main>
+body{margin:0;padding:24px;background:#f3f4f1;color:#222;font:16px system-ui}.wrap{max-width:900px;margin:auto}.box,.card{background:#fff;border-radius:16px;padding:20px;margin:0 0 14px;box-shadow:0 3px 16px #10180d0d}h1{margin:0 0 8px}h2{font-size:1.15rem;margin:0 0 8px}p{white-space:pre-wrap;line-height:1.5;color:#4f574e}.muted{color:#687065;font-size:.86rem}.badge{display:inline-block;background:#ece8dd;color:#51472f;border-radius:99px;padding:5px 10px;font-size:.82rem;font-weight:700;margin:6px 5px 6px 0}button,.button{border:1px solid #cfd4cc;background:#fff;border-radius:99px;padding:8px 12px;margin:5px;cursor:pointer;font:inherit;text-decoration:none;color:inherit;display:inline-block}.error{color:#842d2d;background:#fff1ef;padding:12px;border-radius:8px}
+</style></head><body><main class="wrap"><section class="box"><h1>Acompanhamento privado</h1><p class="muted">Este link mostra somente as solicitações deste envio. As etapas acompanham o Kanban. Guarde este link: novas solicitações terão um link próprio, e este continuará válido.</p><a class="button" href="/auth/contrato/orcamentos">Fazer outra solicitação</a></section><div id="state" class="box">Carregando solicitações…</div><div id="items"></div></main>
 <script>
 const api='/auth/contrato/orcamentos/acompanhar';
+// O fragmento precisa permanecer no endereço para que atualizar ou reabrir o link funcione.
 const token=decodeURIComponent(location.hash.slice(1));
-history.replaceState(null,'',location.pathname);
 const state=document.getElementById('state'), items=document.getElementById('items');
 function el(tag,text,className){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(className)n.className=className;return n}
 async function load(){

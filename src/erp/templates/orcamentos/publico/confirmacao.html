@@ -1,7 +1,19 @@
 <!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer">
-<title>Solicitação recebida</title><style>body{margin:0;background:#f3f4f1;color:#222;font:16px system-ui;padding:24px}.box{max-width:680px;margin:9vh auto;background:white;border-radius:18px;padding:28px;box-shadow:0 3px 16px #10180d0d}a,button{display:inline-block;background:#9b7b35;color:white;border:0;border-radius:999px;padding:12px 18px;font:inherit;font-weight:700;text-decoration:none}p{line-height:1.55;color:#555}</style></head>
-<body><main class="box"><h1>Solicitação recebida</h1><p>Obrigado, {{ nome }}. Seu envio foi registrado. Use o link privado abaixo para acompanhar todos os pedidos deste envio. O link também será encaminhado para seu e-mail e WhatsApp.</p>
-<p><a href="{{ tracking_url }}">Acompanhar minhas solicitações</a></p>
-<p>Guarde o link. Qualquer pessoa que o receber poderá consultar este envio. Para parar avisos por WhatsApp, use o controle na página de acompanhamento.</p></main></body></html>
+<title>Solicitação recebida</title><style>
+body{margin:0;background:#f3f4f1;color:#222;font:16px system-ui;padding:24px}.box{max-width:680px;margin:8vh auto;background:#fff;border-radius:18px;padding:28px;box-shadow:0 3px 16px #10180d0d}h1{margin-top:0}p{line-height:1.55;color:#555}.link{display:block;overflow-wrap:anywhere;padding:12px;background:#f6f7f4;border-radius:9px;color:#254f80}.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}a,button{display:inline-block;background:#9b7b35;color:#fff;border:0;border-radius:999px;padding:12px 18px;font:inherit;font-weight:700;text-decoration:none;cursor:pointer}.secondary{background:#fff;color:#32372e;border:1px solid #cfd4cc}.message{min-height:1.4em;color:#387144;font-size:.9rem}
+</style></head>
+<body><main class="box"><h1>Solicitação recebida</h1>
+<p>Obrigado, {{ nome }}. Este link acompanha todos os pedidos enviados agora. Se você enviar outro pedido depois, receberá um link diferente; os links anteriores continuam funcionando.</p>
+<a class="link" id="tracking-link" href="{{ tracking_url }}">{{ tracking_url }}</a>
+<div class="actions"><a href="{{ tracking_url }}">Acompanhar pedido</a><button class="secondary" id="copiar-link" type="button">Copiar link</button><a class="secondary" href="/auth/contrato/orcamentos">Fazer outra solicitação</a></div>
+<p class="message" id="mensagem-copia" aria-live="polite"></p>
+<p>O envio de e-mail está em espera. Copie e guarde este link privado. Qualquer pessoa que o receba poderá acompanhar somente este envio.</p>
+</main><script>
+document.getElementById('copiar-link').addEventListener('click', async function(){
+  const url=document.getElementById('tracking-link').href, msg=document.getElementById('mensagem-copia');
+  try { await navigator.clipboard.writeText(url); msg.textContent='Link copiado.'; }
+  catch { msg.textContent='Não foi possível copiar automaticamente. Selecione o link acima e copie.'; }
+});
+</script></body></html>

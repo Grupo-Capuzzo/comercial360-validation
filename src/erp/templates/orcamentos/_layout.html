@@ -120,9 +120,8 @@
 <div class="mod-layout op-layout">
   <aside class="side">
     <div class="side-title">Orçamentos</div>
-    <a class="side-link {{ 'on' if orc_ativo == 'quadro' }}" href="{{ url_for('orcamentos.quadro', slug=empresa.slug) }}">{{ ic('grid_view') }}Quadro</a>
+    <a class="side-link {{ 'on' if orc_ativo == 'quadro' }}" href="{{ url_for('orcamentos.geral') }}">{{ ic('grid_view') }}Quadro</a>
     <a class="side-link {{ 'on' if orc_ativo == 'lista' }}" href="{{ url_for('orcamentos.lista', slug=empresa.slug) }}">{{ ic('checklist') }}Lista</a>
-    <a class="side-link {{ 'on' if orc_ativo == 'solicitacoes' }}" href="/erp/orcamentos/solicitacoes">{{ ic('inbox') }}Solicitações externas</a>
     <div class="side-sep"></div>
     <div class="side-title">Módulos</div>
     {% for m in modulos %}<a class="side-link" href="{{ url_for('portal_modulo', slug=empresa.slug, modulo_id=m.id) }}">{{ ic(m.icone) }}{{ m.nome }}</a>{% endfor %}
@@ -135,9 +134,10 @@
 </div>
 
 <dialog id="dlg-novo-orc" class="dlg">
-  <form method="post" action="{{ url_for('orcamentos.novo', slug=empresa.slug) }}">
+  <form id="novo-orc-form" method="post" action="{{ url_for('orcamentos.novo', slug=empresa.slug) }}">
     <input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="status" id="novo-status" value="entrada">
     <div class="dlg-head"><h3>Novo orçamento</h3><button type="button" class="ico" onclick="this.closest('dialog').close()">{{ ic('close') }}</button></div>
+    {% if visao_geral %}<label class="lbl">Obra *</label><select class="inp" id="novo-empresa">{% for x in empresas_orc %}<option value="{{ x.slug }}" data-url="{{ novo_urls[x.slug] }}" {{ 'selected' if x.slug == empresa.slug }}>{{ x.nome }}</option>{% endfor %}</select>{% endif %}
     <label class="lbl">O que precisa ser orçado *</label><input class="inp" name="titulo" required maxlength="200" placeholder="Ex.: Hidráulica — 5º andar — banheiros">
     <div class="oc-f3">
       <div><label class="lbl">Tipo</label><input class="inp" name="tipo" maxlength="80" placeholder="Obra, material, serviço…" list="oc-tipos"></div>
@@ -151,5 +151,11 @@
 </dialog>
 <script>
 function novoOrcamento(st) { document.getElementById('novo-status').value = st || 'entrada'; document.getElementById('dlg-novo-orc').showModal(); }
+const novoEmpresa = document.getElementById('novo-empresa');
+if (novoEmpresa) {
+  const atualizarAcaoNovo = () => { document.getElementById('novo-orc-form').action = novoEmpresa.selectedOptions[0].dataset.url; };
+  novoEmpresa.addEventListener('change', atualizarAcaoNovo);
+  atualizarAcaoNovo();
+}
 </script>
 {% endblock %}
