@@ -159,7 +159,27 @@ function mergeAppPortfolio(branches: CrmExecutiveBranch[], canViewValues: boolea
       }
       current.customer_summaries += product.customer_summaries;
       current.customers += product.customers;
-      current.active_quotas += product.active_quotas;
+      current.active_quotas = current.active_quotas === null || product.active_quotas === null
+        ? null
+        : current.active_quotas + product.active_quotas;
+      current.participation_percentage = sumKnownAmounts(
+        [current.participation_percentage, product.participation_percentage],
+        canViewValues,
+      );
+      const participationByEmail = new Map((current.participation_by_client ?? []).map((client) => [client.email, client]));
+      for (const client of product.participation_by_client ?? []) {
+        const existing = participationByEmail.get(client.email);
+        participationByEmail.set(client.email, existing ? {
+          ...existing,
+          name: existing.name || client.name,
+          participation_percentage: existing.participation_percentage === null
+            ? client.participation_percentage
+            : client.participation_percentage === null
+              ? existing.participation_percentage
+              : existing.participation_percentage + client.participation_percentage,
+        } : { ...client });
+      }
+      current.participation_by_client = [...participationByEmail.values()];
       current.principal_value = sumKnownAmounts([current.principal_value, product.principal_value], canViewValues);
       current.latest_reported_return = sumKnownAmounts([current.latest_reported_return, product.latest_reported_return], canViewValues);
       current.source_rows += product.source_rows;
@@ -779,33 +799,109 @@ function HealthPrimePanel({ metric }: { metric: HealthPrimeExecutiveMetric }) {
 
 function AppPortfolioPanel({ metric, canViewValues }: { metric: AppPortfolioMetric; canViewValues: boolean }) {
   const products = metric.products ?? [];
+  const categoryOf = (product: AppPortfolioProductMetric) => product.category ?? (
+    product.code.startsWith("ACOES_") ? "actions" :
+      ["AGRONEGOCIO", "CONSTRUCAO_CIVIL", "SAUDE_PRIME"].includes(product.code) ? "condominiums" : "other"
+  );
+  const condominiums = products.filter((product) => categoryOf(product) === "condominiums");
+  const actions = products.filter((product) => categoryOf(product) === "actions");
+  const otherProducts = products.filter((product) => categoryOf(product) === "other");
+  const reference = (value: string | null) => value
+    ? new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeZone: "UTC" }).format(new Date(`${value}T12:00:00Z`))
+    : "Sem data";
+  const reconciliation = (product: AppPortfolioProductMetric) => (
+    <span className={product.requires_reconciliation ? "rounded-full bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-900" : "rounded-full bg-emerald-100 px-2 py-1 text-xs font-semibold text-emerald-800"}>
+      {product.pending_source_rows ? `${count(product.pending_source_rows)} pendente(s)` : product.requires_reconciliation ? "Revisar" : "Conciliado"}
+    </span>
+  );
+
   return (
-    <Panel title="Investimentos · Grupo Capuzzo App" description="Posição mais recente por cliente e produto no consolidado do Comercial 360. Produção contratual D4, cotas, principal e rendimento são medidas distintas.">
+    <Panel title="Investimentos · Grupo Capuzzo App" description="Posição mais recente por cliente e produto no consolidado do Comercial 360. Condomínios e ações são acompanhados separadamente; ações são participação percentual, não cotas.">
       <div className="grid gap-3 sm:grid-cols-3">
         <MiniMetric label="Resumos cliente-produto" value={count(metric.customer_product_summaries ?? 0)} />
-        <MiniMetric label="Subtotal conciliado" value={canViewValues ? amount(metric.validated_subtotal ?? null) : "Sem permissão de valores"} />
+        <MiniMetric label="Subtotal conciliado · sem ações" value={canViewValues ? amount(metric.validated_subtotal ?? null) : "Sem permissão de valores"} />
         <MiniMetric label="Registros pendentes" value={count(metric.pending_source_rows ?? 0)} />
       </div>
-      {products.length ? (
+      {condominiums.length ? (
         <div className="mt-4 overflow-x-auto">
+          <h3 className="mb-2 text-sm font-semibold text-[var(--brand-text)]">Condomínios</h3>
           <table className="w-full min-w-[760px] text-left text-sm">
             <thead className="text-xs text-[var(--crm-muted)]"><tr>
               {["Produto", "Clientes com registro", "Cotas ativas", "Principal na posição", "Rendimento informado", "Referência", "Conciliação"].map((label) => <th className="p-2" key={label}>{label}</th>)}
             </tr></thead>
-            <tbody>{products.map((product) => (
+            <tbody>{condominiums.map((product) => (
               <tr className="border-t border-[var(--crm-border)]" key={product.code}>
                 <td className="p-2 font-semibold text-[var(--brand-text)]">{product.name}<span className="block text-[11px] font-normal text-[var(--crm-muted)]">{count(product.source_rows)} linhas de origem</span></td>
                 <td className="p-2">{count(product.customers)}</td>
-                <td className="p-2">{count(product.active_quotas)}</td>
+                <td className="p-2">{product.active_quotas === null ? "—" : count(product.active_quotas)}</td>
                 <td className="p-2">{canViewValues ? (product.included_in_validated_subtotal ? amount(product.principal_value) : "Em revisão") : "Restrito"}</td>
                 <td className="p-2">{canViewValues ? amount(product.latest_reported_return) : "Restrito"}</td>
-                <td className="p-2">{product.latest_reference ? new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeZone: "UTC" }).format(new Date(`${product.latest_reference}T12:00:00Z`)) : "Sem data"}</td>
-                <td className="p-2"><span className={product.requires_reconciliation ? "rounded-full bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-900" : "rounded-full bg-emerald-100 px-2 py-1 text-xs font-semibold text-emerald-800"}>{product.pending_source_rows ? `${count(product.pending_source_rows)} pendente(s)` : product.requires_reconciliation ? "Revisar participação" : "Conciliado"}</span></td>
+                <td className="p-2">{reference(product.latest_reference)}</td>
+                <td className="p-2">{reconciliation(product)}</td>
               </tr>
             ))}</tbody>
           </table>
         </div>
-      ) : <EmptyState message="Ainda não há posições App conciliadas para este escopo." />}
+      ) : null}
+      {actions.length ? (
+        <div className="mt-6 overflow-x-auto border-t border-[var(--crm-border)] pt-4">
+          <h3 className="text-sm font-semibold text-[var(--brand-text)]">Ações · participação percentual</h3>
+          <p className="mt-1 mb-2 text-xs leading-5 text-[var(--crm-muted)]">Percentuais consolidados por e-mail e posição vigente, separados das cotas dos condomínios.</p>
+          <table className="w-full min-w-[760px] text-left text-sm">
+            <thead className="text-xs text-[var(--crm-muted)]"><tr>
+              {["Ação", "Clientes com registro", "Participação ativa", "Valor informado", "Rendimento informado", "Referência", "Conciliação"].map((label) => <th className="p-2" key={label}>{label}</th>)}
+            </tr></thead>
+            <tbody>{actions.map((product) => (
+              <tr className="border-t border-[var(--crm-border)]" key={product.code}>
+                <td className="p-2 font-semibold text-[var(--brand-text)]">{product.name}<span className="block text-[11px] font-normal text-[var(--crm-muted)]">{count(product.source_rows)} linhas de origem</span></td>
+                <td className="p-2">{count(product.customers)}</td>
+                <td className="p-2">
+                  {canViewValues && typeof product.participation_percentage === "number" ? `${numberFormatter.format(product.participation_percentage)}%` : canViewValues ? "Não informado" : "Restrito"}
+                  {canViewValues && product.participation_by_client?.length ? (
+                    <details className="mt-1 text-xs">
+                      <summary className="cursor-pointer text-[var(--brand-accent-dark)]">Ver por cliente</summary>
+                      <ul className="mt-1 space-y-1">
+                        {product.participation_by_client.map((client) => (
+                          <li className="flex justify-between gap-3" key={client.email}>
+                            <span>{client.name}</span>
+                            <span className="font-semibold">{client.participation_percentage === null ? "—" : `${numberFormatter.format(client.participation_percentage)}%`}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  ) : null}
+                </td>
+                <td className="p-2">{canViewValues ? (product.principal_value === null ? "Em revisão" : amount(product.principal_value)) : "Restrito"}</td>
+                <td className="p-2">{canViewValues ? amount(product.latest_reported_return) : "Restrito"}</td>
+                <td className="p-2">{reference(product.latest_reference)}</td>
+                <td className="p-2">{reconciliation(product)}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      ) : null}
+      {otherProducts.length ? (
+        <div className="mt-6 overflow-x-auto border-t border-[var(--crm-border)] pt-4">
+          <h3 className="mb-2 text-sm font-semibold text-[var(--brand-text)]">Outros produtos</h3>
+          <table className="w-full min-w-[760px] text-left text-sm">
+            <thead className="text-xs text-[var(--crm-muted)]"><tr>
+              {["Produto", "Clientes com registro", "Unidades", "Valor informado", "Rendimento informado", "Referência", "Conciliação"].map((label) => <th className="p-2" key={label}>{label}</th>)}
+            </tr></thead>
+            <tbody>{otherProducts.map((product) => (
+              <tr className="border-t border-[var(--crm-border)]" key={product.code}>
+                <td className="p-2 font-semibold text-[var(--brand-text)]">{product.name}<span className="block text-[11px] font-normal text-[var(--crm-muted)]">{count(product.source_rows)} linhas de origem</span></td>
+                <td className="p-2">{count(product.customers)}</td>
+                <td className="p-2">{product.active_quotas === null ? "—" : count(product.active_quotas)}</td>
+                <td className="p-2">{canViewValues ? (product.included_in_validated_subtotal ? amount(product.principal_value) : "Em revisão") : "Restrito"}</td>
+                <td className="p-2">{canViewValues ? amount(product.latest_reported_return) : "Restrito"}</td>
+                <td className="p-2">{reference(product.latest_reference)}</td>
+                <td className="p-2">{reconciliation(product)}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      ) : null}
+      {!products.length ? <EmptyState message="Ainda não há posições App conciliadas para este escopo." /> : null}
       <p className="mt-3 rounded-xl bg-[var(--brand-bg)] p-3 text-xs leading-5 text-[var(--crm-muted)]">{metric.coverage_note} Rendimento informado é o valor da posição mais recente, não o acumulado pago. Registros históricos não são somados como novas aquisições. {metric.collected_at ? `Última coleta: ${new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" }).format(new Date(metric.collected_at))}.` : ""}</p>
       {!canViewValues ? <p className="mt-2 text-xs text-[var(--crm-muted)]">Este perfil consulta quantidades e referências, sem permissão para valores financeiros.</p> : null}
     </Panel>

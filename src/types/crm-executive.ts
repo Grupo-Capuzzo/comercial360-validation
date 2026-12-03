@@ -102,9 +102,12 @@ export type HealthPrimeExecutiveMetric = {
 export type AppPortfolioProductMetric = {
   code: string;
   name: string;
+  category: "condominiums" | "actions" | "other";
   customer_summaries: number;
   customers: number;
-  active_quotas: number;
+  active_quotas: number | null;
+  participation_percentage: number | null;
+  participation_by_client: AppPortfolioParticipationClient[];
   principal_value: ExecutiveAmount;
   latest_reported_return: ExecutiveAmount;
   latest_reference: string | null;
@@ -116,6 +119,12 @@ export type AppPortfolioProductMetric = {
   included_in_validated_subtotal: boolean;
   requires_reconciliation: boolean;
   reconciliation_note: string | null;
+};
+
+export type AppPortfolioParticipationClient = {
+  email: string;
+  name: string;
+  participation_percentage: number | null;
 };
 
 export type AppPortfolioMetric = {
