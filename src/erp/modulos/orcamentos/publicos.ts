@@ -109,9 +109,9 @@ function addEvent(c: any, id: number, autor: number | null, tipo: string, texto:
 }
 async function enqueue(c: any, loteId: number, solicitacaoId: number | null, channel: string, evento: string, destination: string, key: string) {
   await c.execute(
-    "INSERT INTO orc_pub_notificacoes (lote_id, solicitacao_id, canal, evento, destinatario, payload, estado, idempotencia_key, tentativas, proxima_tentativa_em, criado_em) " +
-    "VALUES (?, ?, ?, ?, ?, ?, 'pendente', ?, 0, ?, ?) ON CONFLICT (idempotencia_key) DO NOTHING",
-    [loteId, solicitacaoId, channel, evento, destination, {}, key, agora(), agora()]);
+    "INSERT INTO orc_pub_notificacoes (lote_id, solicitacao_id, canal, evento, destinatario, payload, estado, idempotencia_key, tentativas, proxima_tentativa_em, criado_em, atualizado_em) " +
+    "VALUES (?, ?, ?, ?, ?, ?, 'pendente', ?, 0, ?, ?, ?) ON CONFLICT (idempotencia_key) DO NOTHING",
+    [loteId, solicitacaoId, channel, evento, destination, {}, key, agora(), agora(), agora()]);
 }
 
 export function registrar() {
