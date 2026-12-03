@@ -1,113 +1,146 @@
 {% extends "orcamentos/_layout.html" %}
 {% block orc_conteudo %}
 <div class="oc-head">
-  <div><div class="eyebrow-line">{{ 'Grupo Capuzzo' if visao_geral else empresa.nome }}</div><h1>Orçamentos</h1><p>Pedidos internos e de clientes seguem a mesma trilha. Arraste os cartões entre as etapas.</p></div>
-  <button class="btn-pill" type="button" onclick="novoOrcamento()">{{ ic('add') }} Novo orçamento</button>
+  <div><div class="eyebrow-line">{{ 'Grupo Capuzzo' if visao_geral else empresa.nome }}</div><h1>{{ 'Orçamentos arquivados' if arquivados else 'Orçamentos' }}</h1><p>{{ 'Pedidos que foram retirados do quadro e podem ser restaurados.' if arquivados else 'Pedidos internos e de clientes seguem a mesma trilha.' }}</p></div>
+  <div class="oc-board-actions">
+    {% if arquivados %}<a class="btn-pill outline" href="{{ url_for('orcamentos.geral') }}">Voltar ao Kanban</a>
+    {% else %}<a class="btn-pill outline" href="{{ url_for('orcamentos.geral') }}?arquivados=1">Ver arquivados</a><button class="btn-pill" type="button" onclick="novoOrcamento()">{{ ic('add') }} Novo orçamento</button>{% endif %}
+  </div>
 </div>
+{% if not arquivados %}
 <div class="oc-kpis">
   <div class="oc-kpi"><b>{{ kpi.abertos }}</b><span>Em andamento</span></div>
   <div class="oc-kpi {{ 'risco' if kpi.atrasados }}"><b>{{ kpi.atrasados }}</b><span>Atrasados</span></div>
   <div class="oc-kpi"><b>{{ kpi.aprovados }}</b><span>Aprovados, sem lançar</span></div>
   <div class="oc-kpi"><b>{{ moeda(kpi.lancados_valor) }}</b><span>Lançado no contas a pagar</span></div>
 </div>
+{% endif %}
 <form class="oc-barra" method="get">
+  {% if arquivados %}<input type="hidden" name="arquivados" value="1">{% endif %}
   <label class="search">{{ ic('search') }}<input type="search" name="q" value="{{ busca }}" placeholder="Buscar orçamento…"></label>
   {% if visao_geral %}<select class="inp" name="empresa" onchange="this.form.submit()"><option value="todas" {{ 'selected' if filtro_empresa == 'todas' }}>Todas as obras</option>{% for x in empresas_orc %}<option value="{{ x.slug }}" {{ 'selected' if filtro_empresa == x.slug }}>{{ x.nome }}</option>{% endfor %}</select>{% endif %}
   <select class="inp" name="prio" onchange="this.form.submit()"><option value="">Todas as prioridades</option>{% for k, n, c in PRIORIDADES %}<option value="{{ k }}" {{ 'selected' if prio == k }}>{{ n }}</option>{% endfor %}</select>
   <select class="inp" name="resp" onchange="this.form.submit()"><option value="">Todos os responsáveis</option>{% for x in usuarios %}<option value="{{ x.id }}" {{ 'selected' if resp == x.id }}>{{ x.nome }}</option>{% endfor %}</select>
 </form>
-<div class="oc-kb" id="oc-kb" data-csrf="{{ csrf_token() }}">
+<div class="oc-kb" id="oc-kb" data-csrf="{{ csrf_token() }}" data-arquivados="{{ '1' if arquivados else '0' }}">
   {% for col in colunas %}
   <section class="oc-col" style="--c:{{ col.cor }}">
     <header class="oc-col-h"><span class="pill">{{ col.nome }}</span><small>{{ col.itens|length }}</small></header>
-    <div class="oc-lista" data-drop="{{ col.id if col.id != 'lancado' else '' }}">
+    <div class="oc-lista" data-drop="{{ col.id if col.id != 'lancado' and not arquivados else '' }}">
       {% for o in col.itens %}
-      <a class="oc-card" draggable="false" href="{{ o.href }}" data-id="{{ o.id }}" data-chave="{{ o.origem }}-{{ o.id }}" data-origem="{{ o.origem }}" data-status="{{ o.status }}"
-         data-acao="{{ o.acao }}" style="--pc:{{ o.prio_cor }}">
-        <b>{{ o.titulo }}</b>
-        <span class="oc-tags">
-          <span class="oc-tag" style="--tc:{{ o.prio_cor }}">{{ o.prio_nome }}</span>
-          {% if visao_geral and filtro_empresa == 'todas' %}<span class="oc-tag" style="--tc:#7a6aa8">{{ o.obra_nome }}</span>{% endif %}
-          {% if o.tipo %}<span class="oc-tag" style="--tc:#7a6aa8">{{ o.tipo }}</span>{% endif %}
-          {% if o.n_cot %}<span class="oc-tag" style="--tc:#3b82f6">{{ o.n_cot }} cotação(ões)</span>{% endif %}
-        </span>
-        {% if o.origem == 'externa' %}<p class="oc-card-resumo">{{ o.resumo }}</p>{% endif %}
-        <span class="oc-prazo {{ o.sit }}"><i></i>{% if o.sit == 'sem' %}SEM PRAZO{% elif o.sit == 'atrasado' %}ATRASADO · {{ data_br(o.prazo) }}{% elif o.sit == 'hoje' %}VENCE HOJE{% else %}{{ data_br(o.prazo) }}{% endif %}</span>
-        {% if o.vencedora %}<div class="oc-val">Vencedor: <b>{{ o.vencedora.nome }}</b> · {{ moeda(o.vencedora.total) }}</div>
-        {% elif o.menor is not none %}<div class="oc-val">Menor cotação: <b>{{ moeda(o.menor) }}</b></div>{% endif %}
-        {% if o.origem == 'externa' or o.resp_nome or o.n_itens or o.n_anexos %}<div class="oc-card-meta">{% if o.origem == 'externa' %}<span>Pedido de cliente</span>{% endif %}{% if o.resp_nome %}<span>👤 {{ o.resp_nome.split()[0] }}</span>{% endif %}{% if o.n_itens %}<span title="{{ o.n_itens }} item(ns) em {{ o.n_etapas }} etapa(s)">☰ {{ o.n_itens }} itens{% if o.n_etapas > 1 %} · {{ o.n_etapas }} etapas{% endif %}</span>{% endif %}{% if o.n_anexos %}<span title="Arquivos">📎 {{ o.n_anexos }}</span>{% endif %}</div>{% endif %}
-      </a>
+      <div class="oc-card-shell" data-id="{{ o.id }}" data-chave="{{ o.origem }}-{{ o.id }}" data-origem="{{ o.origem }}" data-status="{{ o.status }}" data-acao="{{ o.acao }}" style="--pc:{{ o.prio_cor }}">
+        {% if not arquivados and o.status != 'lancado' %}<button type="button" class="oc-grip" aria-label="Arrastar para outra etapa" title="Arraste por aqui para mover">⠿</button>{% endif %}
+        <a class="oc-card" href="{{ o.href }}">
+          <b>{{ o.titulo }}</b>
+          <span class="oc-tags">
+            <span class="oc-tag" style="--tc:{{ o.prio_cor }}">{{ o.prio_nome }}</span>
+            {% if visao_geral and filtro_empresa == 'todas' %}<span class="oc-tag" style="--tc:#7a6aa8">{{ o.obra_nome }}</span>{% endif %}
+            {% if o.tipo %}<span class="oc-tag" style="--tc:#7a6aa8">{{ o.tipo }}</span>{% endif %}
+            {% if o.n_cot %}<span class="oc-tag" style="--tc:#3b82f6">{{ o.n_cot }} cotação(ões)</span>{% endif %}
+          </span>
+          {% if o.origem == 'externa' %}<p class="oc-card-resumo">{{ o.resumo }}</p>{% endif %}
+          <span class="oc-prazo {{ o.sit }}"><i></i>{% if o.sit == 'sem' %}SEM PRAZO{% elif o.sit == 'atrasado' %}ATRASADO · {{ data_br(o.prazo) }}{% elif o.sit == 'hoje' %}VENCE HOJE{% else %}{{ data_br(o.prazo) }}{% endif %}</span>
+          {% if o.vencedora %}<div class="oc-val">Vencedor: <b>{{ o.vencedora.nome }}</b> · {{ moeda(o.vencedora.total) }}</div>
+          {% elif o.menor is not none %}<div class="oc-val">Menor cotação: <b>{{ moeda(o.menor) }}</b></div>{% endif %}
+          {% if o.origem == 'externa' or o.resp_nome or o.n_itens or o.n_anexos %}<div class="oc-card-meta">{% if o.origem == 'externa' %}<span>Pedido de cliente</span>{% endif %}{% if o.resp_nome %}<span>👤 {{ o.resp_nome.split()[0] }}</span>{% endif %}{% if o.n_itens %}<span title="{{ o.n_itens }} item(ns) em {{ o.n_etapas }} etapa(s)">☰ {{ o.n_itens }} itens{% if o.n_etapas > 1 %} · {{ o.n_etapas }} etapas{% endif %}</span>{% endif %}{% if o.n_anexos %}<span title="Arquivos">📎 {{ o.n_anexos }}</span>{% endif %}</div>{% endif %}
+        </a>
+        <div class="oc-card-controls">
+          {% if arquivados %}
+          <form method="post" action="{{ o.arquivar_acao }}" class="oc-archive-form">
+            <input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="acao" value="restaurar">
+            <button type="submit" class="oc-restore">Restaurar</button>
+          </form>
+          {% else %}
+          {% if o.status != 'lancado' %}<label class="oc-mover-label">Mover para <select class="oc-mover" aria-label="Mover para etapa">{% for etapa in colunas %}{% if etapa.id != 'lancado' %}<option value="{{ etapa.id }}" {{ 'selected' if etapa.id == o.status }}>{{ etapa.nome }}</option>{% endif %}{% endfor %}</select></label>{% endif %}
+          <form method="post" action="{{ o.arquivar_acao }}" class="oc-archive-form">
+            <input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="acao" value="arquivar">
+            <button type="submit" class="oc-archive">Arquivar</button>
+          </form>
+          {% endif %}
+        </div>
+      </div>
       {% endfor %}
     </div>
-    {% if col.id not in ['aprovado', 'lancado'] %}<button class="oc-novo-card" type="button" onclick="novoOrcamento('{{ col.id }}')">+ Novo</button>{% endif %}
+    {% if not arquivados and col.id not in ['aprovado', 'lancado'] %}<button class="oc-novo-card" type="button" onclick="novoOrcamento('{{ col.id }}')">+ Novo</button>{% endif %}
   </section>
   {% endfor %}
 </div>
 <style>
-  .oc-card-resumo { margin:.35rem 0 0; font-size:.78rem; line-height:1.4; color:var(--muted); white-space:pre-wrap; overflow-wrap:anywhere; }
+  .oc-board-actions{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap}
+  .oc-card-shell{display:grid;grid-template-columns:25px minmax(0,1fr);gap:.35rem .4rem;align-items:start;border:1px solid color-mix(in srgb,var(--pc,#789) 22%,#dce2ea);border-radius:12px;background:#fff;padding:.5rem;margin:.4rem 0;box-shadow:0 2px 7px #152b4510}
+  .oc-card-shell.arrastando{opacity:.35}.oc-card-shell .oc-card{grid-column:2;grid-row:1;margin:0;border:0;box-shadow:none;padding:.25rem 0;text-decoration:none;color:inherit;min-width:0}
+  .oc-grip{grid-column:1;grid-row:1;border:0;background:transparent;color:#8793a3;font-size:1.3rem;line-height:1.2;padding:.2rem;cursor:grab;touch-action:none;user-select:none}
+  .oc-card-controls{grid-column:1/-1;display:flex;gap:.45rem;align-items:center;justify-content:flex-end;flex-wrap:wrap;border-top:1px solid #edf0f3;padding-top:.4rem}
+  .oc-card-controls form{margin:0}.oc-mover-label{display:flex;align-items:center;gap:.35rem;color:var(--muted);font-size:.75rem}
+  .oc-mover,.oc-archive,.oc-restore{font:inherit;font-size:.76rem;border:1px solid #d4dae2;border-radius:8px;background:#fff;padding:.3rem .5rem;color:inherit}
+  .oc-archive{color:#8b4b42}.oc-restore{color:#286b49}.oc-card-resumo{margin:.35rem 0 0;font-size:.78rem;line-height:1.4;color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere}
+  .oc-fantasma{position:fixed;z-index:9999;pointer-events:none;opacity:.9;transform:rotate(1deg);box-shadow:0 10px 28px #0003}
+  .oc-marca{height:4px;border-radius:4px;background:#328bdd;margin:.25rem 0}
+  .oc-col.alvo{outline:2px dashed #328bdd;outline-offset:3px}
+  body.oc-arrastando{user-select:none}
 </style>
 <script>
-// Arrastar os cartões entre as etapas (mouse e toque). Funciona por pointer events, não pelo
-// drag-and-drop nativo do navegador (que falha em links e no celular).
 (function () {
-  var kb = document.getElementById('oc-kb'), csrf = kb.dataset.csrf;
-  var arr = null, fant = null, ox = 0, oy = 0, x0 = 0, y0 = 0, ativo = false, alvo = null, marca = null, bloquearClique = false;
-  function coluna(x, y) {
-    var el = document.elementFromPoint(x, y); var col = el && el.closest('.oc-col');
-    var l = col && col.querySelector('.oc-lista'); return l && l.dataset.drop ? l : null;
+  const kb=document.getElementById('oc-kb');if(!kb)return;
+  const csrf=kb.dataset.csrf, archived=kb.dataset.arquivados==='1';
+  let dragging=null,ghost=null,offsetX=0,offsetY=0,startX=0,startY=0,active=false,target=null,marker=null,ignoreClick=false;
+  function listAt(x,y){const el=document.elementFromPoint(x,y),col=el&&el.closest('.oc-col');const list=col&&col.querySelector('.oc-lista');return list&&list.dataset.drop?list:null}
+  function clearTarget(){kb.querySelectorAll('.oc-col.alvo').forEach(x=>x.classList.remove('alvo'));if(marker)marker.remove();marker=null}
+  function counts(){kb.querySelectorAll('.oc-col').forEach(col=>{const n=col.querySelector('.oc-col-h small');if(n)n.textContent=String(col.querySelectorAll('.oc-card-shell').length)})}
+  function move(shell,destination,sourceList,sourceNext,alreadyPlaced=false){
+    const previous=shell.dataset.status;
+    if(!destination||destination===previous)return Promise.resolve();
+    const targetList=kb.querySelector('.oc-lista[data-drop="'+destination+'"]');
+    if(!targetList)return Promise.resolve();
+    if(!sourceList){sourceList=shell.parentNode;sourceNext=shell.nextSibling}
+    if(!alreadyPlaced)targetList.appendChild(shell);shell.dataset.status=destination;
+    const select=shell.querySelector('.oc-mover');if(select)select.value=destination;
+    counts();
+    const fd=new FormData();fd.append('_csrf',csrf);fd.append('status',destination);
+    return fetch(shell.dataset.acao,{method:'POST',body:fd,credentials:'same-origin',headers:{'x-requested-with':'fetch'}})
+      .then(r=>r.json()).then(j=>{if(!j.ok)throw new Error(j.msg||'Não foi possível mover o pedido.')})
+      .catch(err=>{if(sourceList)sourceList.insertBefore(shell,sourceNext);shell.dataset.status=previous;const s=shell.querySelector('.oc-mover');if(s)s.value=previous;counts();alert(err.message||'Não foi possível mover o pedido.')});
   }
-  function limpa() { kb.querySelectorAll('.oc-col.alvo').forEach(function (c) { c.classList.remove('alvo'); }); if (marca) marca.remove(); marca = null; }
-  kb.addEventListener('dragstart', function (e) { if (e.target.closest && e.target.closest('.oc-card')) e.preventDefault(); });
-  kb.addEventListener('pointerdown', function (e) {
-    var c = e.target.closest('.oc-card'); if (!c || c.dataset.status === 'lancado' || e.button > 0) return;
-    arr = c; x0 = e.clientX; y0 = e.clientY; ativo = false;
-    var r = c.getBoundingClientRect(); ox = e.clientX - r.left; oy = e.clientY - r.top;
+  kb.addEventListener('change',e=>{
+    const select=e.target.closest&&e.target.closest('.oc-mover');if(!select)return;
+    const shell=select.closest('.oc-card-shell');const destination=select.value;
+    move(shell,destination).then(()=>{if(shell.dataset.status!==destination)select.value=shell.dataset.status});
   });
-  window.addEventListener('pointermove', function (e) {
-    if (!arr) return;
-    if (!ativo) {
-      if (Math.abs(e.clientX - x0) + Math.abs(e.clientY - y0) < 7) return;
-      ativo = true; document.body.classList.add('oc-arrastando');
-      var r = arr.getBoundingClientRect();
-      fant = arr.cloneNode(true); fant.classList.add('oc-fantasma'); fant.style.width = r.width + 'px'; document.body.appendChild(fant);
-      arr.classList.add('arrastando');
-      try { arr.setPointerCapture && e.pointerId !== undefined && arr.releasePointerCapture(e.pointerId); } catch (_) {}
+  kb.addEventListener('pointerdown',e=>{
+    const handle=e.target.closest&&e.target.closest('.oc-grip');if(!handle||archived||e.button>0)return;
+    const shell=handle.closest('.oc-card-shell');if(!shell||shell.dataset.status==='lancado')return;
+    dragging=shell;startX=e.clientX;startY=e.clientY;active=false;
+    const rect=shell.getBoundingClientRect();offsetX=e.clientX-rect.left;offsetY=e.clientY-rect.top;
+  });
+  window.addEventListener('pointermove',e=>{
+    if(!dragging)return;
+    if(!active){
+      if(Math.abs(e.clientX-startX)+Math.abs(e.clientY-startY)<7)return;
+      active=true;document.body.classList.add('oc-arrastando');
+      const rect=dragging.getBoundingClientRect();ghost=dragging.cloneNode(true);ghost.classList.add('oc-fantasma');ghost.style.width=rect.width+'px';document.body.appendChild(ghost);
+      dragging.classList.add('arrastando');
     }
-    e.preventDefault();
-    fant.style.left = (e.clientX - ox) + 'px'; fant.style.top = (e.clientY - oy) + 'px';
-    var l = coluna(e.clientX, e.clientY); limpa(); alvo = l;
-    if (l) {
-      l.closest('.oc-col').classList.add('alvo');
-      marca = document.createElement('div'); marca.className = 'oc-marca';
-      var antes = null; l.querySelectorAll('.oc-card:not(.arrastando)').forEach(function (k) { var r = k.getBoundingClientRect(); if (!antes && e.clientY < r.top + r.height / 2) antes = k; });
-      l.insertBefore(marca, antes);
+    e.preventDefault();ghost.style.left=(e.clientX-offsetX)+'px';ghost.style.top=(e.clientY-offsetY)+'px';
+    const list=listAt(e.clientX,e.clientY);clearTarget();target=list;
+    if(list){
+      list.closest('.oc-col').classList.add('alvo');
+      marker=document.createElement('div');marker.className='oc-marca';let before=null;
+      list.querySelectorAll('.oc-card-shell:not(.arrastando)').forEach(card=>{const r=card.getBoundingClientRect();if(!before&&e.clientY<r.top+r.height/2)before=card});
+      list.insertBefore(marker,before);
     }
-    // rola o quadro na horizontal perto das bordas
-    var kr = kb.getBoundingClientRect();
-    if (e.clientX > kr.right - 60) kb.scrollLeft += 18; else if (e.clientX < kr.left + 60) kb.scrollLeft -= 18;
-  }, { passive: false });
-  function fim(e) {
-    if (!arr) return;
-    var c = arr; arr = null;
-    if (!ativo) return;
-    bloquearClique = true; setTimeout(function () { bloquearClique = false; }, 300);
-    document.body.classList.remove('oc-arrastando'); if (fant) fant.remove(); fant = null;
-    var l = alvo, ref = marca; alvo = null;
-    c.classList.remove('arrastando');
-    if (!l || e.type === 'pointercancel') { limpa(); return; }
-    var dest = l.dataset.drop, origem = c.dataset.status, lOrig = c.parentNode, prox = c.nextSibling;
-    l.insertBefore(c, ref); limpa();
-    if (dest === origem) return;
-    c.dataset.status = dest; atualizaContagens();
-    var fd = new FormData(); fd.append('_csrf', csrf); fd.append('status', dest);
-    fetch(c.dataset.acao, { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'x-requested-with': 'fetch' } })
-      .then(function (r) { return r.json(); })
-      .then(function (j) { if (!j.ok) { alert(j.msg || 'Não foi possível mover.'); lOrig.insertBefore(c, prox); c.dataset.status = origem; atualizaContagens(); } })
-      .catch(function () { location.reload(); });
+    const r=kb.getBoundingClientRect();if(e.clientX>r.right-60)kb.scrollLeft+=18;else if(e.clientX<r.left+60)kb.scrollLeft-=18;
+  },{passive:false});
+  function end(e){
+    if(!dragging)return;const shell=dragging;dragging=null;
+    if(!active)return;
+    ignoreClick=true;setTimeout(()=>ignoreClick=false,300);document.body.classList.remove('oc-arrastando');if(ghost)ghost.remove();ghost=null;
+    const list=target,mark=marker,previous=shell.dataset.status,source=shell.parentNode,next=shell.nextSibling;target=null;
+    shell.classList.remove('arrastando');
+    if(!list||e.type==='pointercancel'){clearTarget();return}
+    const destination=list.dataset.drop;list.insertBefore(shell,mark);clearTarget();move(shell,destination,source,next,true);
   }
-  function atualizaContagens() { kb.querySelectorAll('.oc-col').forEach(function (col) { var s = col.querySelector('.oc-col-h small'); if (s) s.textContent = col.querySelectorAll('.oc-card').length; }); }
-  window.addEventListener('pointerup', fim); window.addEventListener('pointercancel', fim);
-  kb.addEventListener('click', function (e) { if (bloquearClique && e.target.closest('.oc-card')) { e.preventDefault(); e.stopPropagation(); } }, true);
+  window.addEventListener('pointerup',end);window.addEventListener('pointercancel',end);
+  kb.addEventListener('click',e=>{if(ignoreClick&&e.target.closest('.oc-card')){e.preventDefault();e.stopPropagation()}},true);
 })();
 </script>
 {% endblock %}
