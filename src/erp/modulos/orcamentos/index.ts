@@ -10,6 +10,8 @@ import { apagarArquivo, lerArquivo, salvarArquivo } from "../../core/arquivos";
 import * as portal from "../portal";
 import * as d from "../financas/dados";
 import { cnpj_valido, cpf_valido } from "../financas/consulta_doc";
+import { ETAPAS, NOME_ETAPA, PRIORIDADES, PRIO } from "./etapas";
+import { listarSolicitacoesKanban } from "./publicos";
 import ExcelJS from "exceljs";
 
 // ───────────── Itens (lista da engenharia, por etapa da obra) e mapa de cotação ─────────────
@@ -70,20 +72,7 @@ export function itens_das_linhas(linhas: string[][], etapa_padrao = "") {
 }
 
 
-export const ETAPAS: [string, string, string][] = [
-  ["entrada", "Entrada", "#9a9a9a"],
-  ["solicitar", "Solicitar orçamento", "#8d8d8d"],
-  ["solicitado", "Orçamento solicitado", "#3b82f6"],
-  ["aguardando", "Aguardando retorno", "#d4a017"],
-  ["recebido", "Orçamento recebido", "#e07b39"],
-  ["analise", "Em análise", "#a26bd6"],
-  ["ajuste", "Ajuste / complementação", "#d9534f"],
-  ["aprovado", "Aprovado", "#3e9b6a"],
-  ["lancado", "Lançado no contas a pagar", "#2f7d4f"],
-];
-export const NOME_ETAPA: Record<string, string> = Object.fromEntries(ETAPAS.map(([k, n]) => [k, n]));
-export const PRIORIDADES: [string, string, string][] = [["baixa", "Baixa", "#7a8a99"], ["normal", "Normal", "#d4a017"], ["alta", "Alta", "#e07b39"], ["critica", "Crítica", "#d9534f"]];
-const PRIO: Record<string, [string, string]> = Object.fromEntries(PRIORIDADES.map(([k, n, c]) => [k, [n, c]]));
+export { ETAPAS, NOME_ETAPA, PRIORIDADES, PRIO } from "./etapas";
 const FINAIS = ["aprovado", "lancado", "cancelado"];
 
 function agora() { return PyDate.now().isoformat("T").slice(0, 19); }
@@ -98,6 +87,58 @@ async function empresa(slug: string) {
   const e = (await portal.empresas_com_status()).find((x: any) => x.slug === slug)!;
   if (e.status === "inativo" && !u().admin) abort(403);
   return e;
+}
+async function empresasOrcamentosVisiveis() {
+  const usuario = u();
+  const todas = await portal.empresas_com_status();
+  const visiveis = [];
+  for (const slug of ["ethernexus", "grao", "worldgym"]) {
+    const base = portal.EMPRESAS_POR_SLUG[slug];
+    if (!base || !(base.modulos ?? []).some((m: any) => m.id === "orcamentos")) continue;
+    if (!(await portal.pode_ver_modulo(usuario, slug, "orcamentos"))) continue;
+    const e = todas.find((x: any) => x.slug === slug);
+    if (e && (e.status !== "inativo" || usuario.admin)) visiveis.push(e);
+  }
+  if (!visiveis.length) abort(403);
+  return visiveis;
+}
+async function renderQuadro(slugs: string[], empresaAtiva: any, empresasAcessiveis: any[], busca: string, prio: string, resp: number | null, incluirOutraObra: boolean, visaoGeral: boolean, filtroEmpresa: string) {
+  await Promise.all(slugs.map((slug) => d.garantir_padroes(slug)));
+  const [listasInternas, solicitacoes] = await Promise.all([
+    Promise.all(slugs.map((slug) => listar(slug, busca, prio, resp))),
+    listarSolicitacoesKanban(slugs, busca, prio, resp, incluirOutraObra),
+  ]);
+  const internas = listasInternas.flat();
+  const vinculados = new Set(solicitacoes.map((s: any) => Number(s.orcamento_id)).filter((id: number) => Number.isSafeInteger(id) && id > 0));
+  const itensInternos = internas.filter((o) => !vinculados.has(Number(o.id))).map((o) => ({
+    ...o, origem: "interna", obra_nome: empresasAcessiveis.find((e: any) => e.slug === o.empresa_slug)?.nome || o.empresa_slug,
+    href: url_for("orcamentos.ver", { slug: o.empresa_slug, oid: o.id }),
+    acao: url_for("orcamentos.etapa", { slug: o.empresa_slug, oid: o.id }),
+  }));
+  const itensExternos = solicitacoes.map((s: any) => ({
+    ...s,
+    href: "/erp/orcamentos/solicitacoes/" + s.id,
+    acao: "/erp/orcamentos/solicitacoes/" + s.id + "/etapa-kanban",
+  }));
+  const lista = [...itensInternos, ...itensExternos];
+  const ordemPrio: Record<string, number> = { critica: 0, alta: 1, normal: 2, baixa: 3 };
+  lista.sort((a: any, b: any) => {
+    const pa = a.prazo || "9999-12-31", pb = b.prazo || "9999-12-31";
+    return pa.localeCompare(pb) || (ordemPrio[a.prioridade] ?? 4) - (ordemPrio[b.prioridade] ?? 4) || Number(b.id) - Number(a.id);
+  });
+  const colunas = ETAPAS.map(([k, n, c]) => ({ id: k, nome: n, cor: c, itens: lista.filter((o: any) => o.status === k) }));
+  const kpi = {
+    abertos: lista.filter((o: any) => !FINAIS.includes(o.status)).length,
+    atrasados: lista.filter((o: any) => o.sit === "atrasado").length,
+    aprovados: lista.filter((o: any) => o.status === "aprovado").length,
+    lancados_valor: internas.filter((o) => o.status === "lancado").reduce((s, o) => s + (o.vencedora?.total ?? 0), 0),
+  };
+  const usuarios = await q("SELECT id, nome FROM portal_usuarios WHERE ativo = 1 ORDER BY nome");
+  const novoUrls = Object.fromEntries(empresasAcessiveis.map((e: any) => [e.slug, url_for("orcamentos.novo", { slug: e.slug })]));
+  return render_template("orcamentos/quadro.html", await ctx(empresaAtiva, "quadro", {
+    colunas, busca, prio, resp, usuarios, kpi, visao_geral: visaoGeral,
+    empresas_orc: empresasAcessiveis, filtro_empresa: filtroEmpresa, novo_urls: novoUrls,
+  }));
 }
 function csrf() { portal.checar_csrf(); }
 
@@ -206,19 +247,28 @@ export function registrar() {
   // ── Quadro (kanban) ──
   get("orcamentos.quadro", "/orcamentos/<slug>/", async (slug: string) => {
     const e = await empresa(slug);
-    await d.garantir_padroes(slug);
     const a = request().args;
     const busca = String(a.get("q") || "").trim(), prio = String(a.get("prio") || ""), resp = a.get("resp", null, "int");
-    const lista = await listar(slug, busca, prio, resp);
-    const colunas = ETAPAS.map(([k, n, c]) => ({ id: k, nome: n, cor: c, itens: lista.filter((o) => o.status === k) }));
-    const usuarios = await q("SELECT id, nome FROM portal_usuarios WHERE ativo = 1 ORDER BY nome");
-    const kpi = {
-      abertos: lista.filter((o) => !FINAIS.includes(o.status)).length,
-      atrasados: lista.filter((o) => o.sit === "atrasado").length,
-      aprovados: lista.filter((o) => o.status === "aprovado").length,
-      lancados_valor: lista.filter((o) => o.status === "lancado").reduce((s, o) => s + (o.vencedora?.total ?? 0), 0),
-    };
-    return render_template("orcamentos/quadro.html", await ctx(e, "quadro", { colunas, busca, prio, resp, usuarios, kpi }));
+    const empresasAcessiveis = await empresasOrcamentosVisiveis();
+    return renderQuadro([slug], e, empresasAcessiveis, busca, prio, resp, false, false, slug);
+  });
+
+  // Quadro consolidado: todas as obras e pedidos "Outra obra" na mesma trilha.
+  get("orcamentos.geral", "/orcamentos/geral", async () => {
+    const empresasAcessiveis = await empresasOrcamentosVisiveis();
+    const args = request().args;
+    const filtro = String(args.get("empresa") || "todas");
+    const empresaSelecionada = filtro === "todas" ? null : empresasAcessiveis.find((e: any) => e.slug === filtro);
+    if (filtro !== "todas" && !empresaSelecionada) abort(403);
+    const escopo = empresaSelecionada ? [empresaSelecionada] : empresasAcessiveis;
+    const empresaAtiva = empresaSelecionada || empresasAcessiveis[0];
+    const busca = String(args.get("q") || "").trim();
+    const prio = String(args.get("prio") || "");
+    const resp = args.get("resp", null, "int");
+    return renderQuadro(
+      escopo.map((e: any) => e.slug), empresaAtiva, empresasAcessiveis, busca, prio, resp,
+      !empresaSelecionada, true, filtro,
+    );
   });
 
   // ── Lista (tabela) ──

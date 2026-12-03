@@ -1,7 +1,7 @@
 {% extends "orcamentos/_layout.html" %}
 {% block orc_conteudo %}
 <div class="oc-head">
-  <div><div class="eyebrow-line">{{ empresa.nome }}</div><h1>Orçamentos</h1><p>Da solicitação ao lançamento no contas a pagar. Arraste os cartões entre as etapas.</p></div>
+  <div><div class="eyebrow-line">{{ 'Grupo Capuzzo' if visao_geral else empresa.nome }}</div><h1>Orçamentos</h1><p>Pedidos internos e de clientes seguem a mesma trilha. Arraste os cartões entre as etapas.</p></div>
   <button class="btn-pill" type="button" onclick="novoOrcamento()">{{ ic('add') }} Novo orçamento</button>
 </div>
 <div class="oc-kpis">
@@ -12,6 +12,7 @@
 </div>
 <form class="oc-barra" method="get">
   <label class="search">{{ ic('search') }}<input type="search" name="q" value="{{ busca }}" placeholder="Buscar orçamento…"></label>
+  {% if visao_geral %}<select class="inp" name="empresa" onchange="this.form.submit()"><option value="todas" {{ 'selected' if filtro_empresa == 'todas' }}>Todas as obras</option>{% for x in empresas_orc %}<option value="{{ x.slug }}" {{ 'selected' if filtro_empresa == x.slug }}>{{ x.nome }}</option>{% endfor %}</select>{% endif %}
   <select class="inp" name="prio" onchange="this.form.submit()"><option value="">Todas as prioridades</option>{% for k, n, c in PRIORIDADES %}<option value="{{ k }}" {{ 'selected' if prio == k }}>{{ n }}</option>{% endfor %}</select>
   <select class="inp" name="resp" onchange="this.form.submit()"><option value="">Todos os responsáveis</option>{% for x in usuarios %}<option value="{{ x.id }}" {{ 'selected' if resp == x.id }}>{{ x.nome }}</option>{% endfor %}</select>
 </form>
@@ -21,18 +22,20 @@
     <header class="oc-col-h"><span class="pill">{{ col.nome }}</span><small>{{ col.itens|length }}</small></header>
     <div class="oc-lista" data-drop="{{ col.id if col.id != 'lancado' else '' }}">
       {% for o in col.itens %}
-      <a class="oc-card" draggable="false" href="{{ url_for('orcamentos.ver', slug=empresa.slug, oid=o.id) }}" data-id="{{ o.id }}" data-status="{{ o.status }}"
-         data-acao="{{ url_for('orcamentos.etapa', slug=empresa.slug, oid=o.id) }}" style="--pc:{{ o.prio_cor }}">
+      <a class="oc-card" draggable="false" href="{{ o.href }}" data-id="{{ o.id }}" data-chave="{{ o.origem }}-{{ o.id }}" data-origem="{{ o.origem }}" data-status="{{ o.status }}"
+         data-acao="{{ o.acao }}" style="--pc:{{ o.prio_cor }}">
         <b>{{ o.titulo }}</b>
         <span class="oc-tags">
           <span class="oc-tag" style="--tc:{{ o.prio_cor }}">{{ o.prio_nome }}</span>
+          {% if visao_geral and filtro_empresa == 'todas' %}<span class="oc-tag" style="--tc:#7a6aa8">{{ o.obra_nome }}</span>{% endif %}
           {% if o.tipo %}<span class="oc-tag" style="--tc:#7a6aa8">{{ o.tipo }}</span>{% endif %}
           {% if o.n_cot %}<span class="oc-tag" style="--tc:#3b82f6">{{ o.n_cot }} cotação(ões)</span>{% endif %}
         </span>
+        {% if o.origem == 'externa' %}<p class="oc-card-resumo">{{ o.resumo }}</p>{% endif %}
         <span class="oc-prazo {{ o.sit }}"><i></i>{% if o.sit == 'sem' %}SEM PRAZO{% elif o.sit == 'atrasado' %}ATRASADO · {{ data_br(o.prazo) }}{% elif o.sit == 'hoje' %}VENCE HOJE{% else %}{{ data_br(o.prazo) }}{% endif %}</span>
         {% if o.vencedora %}<div class="oc-val">Vencedor: <b>{{ o.vencedora.nome }}</b> · {{ moeda(o.vencedora.total) }}</div>
         {% elif o.menor is not none %}<div class="oc-val">Menor cotação: <b>{{ moeda(o.menor) }}</b></div>{% endif %}
-        {% if o.resp_nome or o.n_itens or o.n_anexos %}<div class="oc-card-meta">{% if o.resp_nome %}<span>👤 {{ o.resp_nome.split()[0] }}</span>{% endif %}{% if o.n_itens %}<span title="{{ o.n_itens }} item(ns) em {{ o.n_etapas }} etapa(s)">☰ {{ o.n_itens }} itens{% if o.n_etapas > 1 %} · {{ o.n_etapas }} etapas{% endif %}</span>{% endif %}{% if o.n_anexos %}<span title="Arquivos">📎 {{ o.n_anexos }}</span>{% endif %}</div>{% endif %}
+        {% if o.origem == 'externa' or o.resp_nome or o.n_itens or o.n_anexos %}<div class="oc-card-meta">{% if o.origem == 'externa' %}<span>Pedido de cliente</span>{% endif %}{% if o.resp_nome %}<span>👤 {{ o.resp_nome.split()[0] }}</span>{% endif %}{% if o.n_itens %}<span title="{{ o.n_itens }} item(ns) em {{ o.n_etapas }} etapa(s)">☰ {{ o.n_itens }} itens{% if o.n_etapas > 1 %} · {{ o.n_etapas }} etapas{% endif %}</span>{% endif %}{% if o.n_anexos %}<span title="Arquivos">📎 {{ o.n_anexos }}</span>{% endif %}</div>{% endif %}
       </a>
       {% endfor %}
     </div>
@@ -40,6 +43,9 @@
   </section>
   {% endfor %}
 </div>
+<style>
+  .oc-card-resumo { margin:.35rem 0 0; font-size:.78rem; line-height:1.4; color:var(--muted); white-space:pre-wrap; overflow-wrap:anywhere; }
+</style>
 <script>
 // Arrastar os cartões entre as etapas (mouse e toque). Funciona por pointer events, não pelo
 // drag-and-drop nativo do navegador (que falha em links e no celular).
