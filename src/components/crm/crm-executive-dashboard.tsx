@@ -18,6 +18,7 @@ import type {
   CrmExecutiveProduct,
   CrmExecutiveStage,
   ExecutiveAmount,
+  HealthPrimeExecutiveMetric,
   ServopaExecutiveMetric,
 } from "@/types/crm-executive";
 
@@ -376,6 +377,7 @@ export function CrmExecutiveDashboard({ context }: { context: CrmScopeContext })
   const linked=(l:LeadCentralRow)=>Boolean(l.detalhes && typeof l.detalhes==="object" && !Array.isArray(l.detalhes) && l.detalhes.crm_oportunidade_id);
   const proposalValue = totals.stages.find((stage) => stage.code.toUpperCase() === "PROPOSTA")?.value ?? null;
   const servopa = visibleBranches.find((branch) => branch.scope === "cred")?.servopa ?? null;
+  const healthPrime = visibleBranches.find((branch) => branch.scope === "assessoria")?.health_prime ?? null;
   const canOpenCredProposalTool = (data?.branches ?? []).some((branch) => branch.scope === "cred");
   const maxStageCount = Math.max(1, ...totals.stages.map((stage) => stage.count));
   const maxMonthWon = Math.max(1, ...totals.months.map((month) => month.won_count));
@@ -659,6 +661,7 @@ export function CrmExecutiveDashboard({ context }: { context: CrmScopeContext })
           </Panel>
 
           {servopa ? <ServopaPanel metric={servopa} monthlyAverage={monthlySalesAverage} canViewValues={data?.can_view_values ?? false} /> : null}
+          {healthPrime ? <HealthPrimePanel metric={healthPrime} /> : null}
 
           <p className="text-right text-[11px] text-[var(--crm-muted)]">
             Atualizado em {data?.generated_at ? new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" }).format(new Date(data.generated_at)) : "—"}
@@ -666,6 +669,57 @@ export function CrmExecutiveDashboard({ context }: { context: CrmScopeContext })
         </>
       )}
     </div>
+  );
+}
+
+function HealthPrimePanel({ metric }: { metric: HealthPrimeExecutiveMetric }) {
+  if (!metric.available) {
+    return (
+      <Panel title="Condomínio Saúde Prime · contratos registrados" description="Produção contratual consolidada da Capuzzo Assessoria.">
+        <EmptyState message="A produção por vendedor ainda não está vinculada para esta conta." />
+      </Panel>
+    );
+  }
+
+  const months = (metric.months ?? []).slice(-6);
+  const missingStatuses = months.reduce((total, month) => total + month.source_status_missing, 0);
+  const latestDate = metric.latest_contract_date
+    ? new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeZone: "UTC" }).format(new Date(`${metric.latest_contract_date}T12:00:00Z`))
+    : "sem registro";
+
+  return (
+    <Panel
+      title="Condomínio Saúde Prime · contratos registrados"
+      description="Contratos da fonte D4 agrupados pela data de início registrada."
+    >
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[600px] text-left text-sm">
+          <thead>
+            <tr className="text-xs text-[var(--crm-muted)]">
+              {["Mês", "Contratos registrados", "Clientes", "Ativos hoje", "Cancelados / inativos"].map((label) => (
+                <th className="p-2" key={label}>{label}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {months.map((month) => (
+              <tr className="border-t border-[var(--crm-border)]" key={month.month}>
+                <td className="p-2">{monthYearLabel(month.month)}</td>
+                <td className="p-2 font-semibold">{count(month.contracts)}</td>
+                <td className="p-2">{count(month.clients)}</td>
+                <td className="p-2">{count(month.active_contracts)}</td>
+                <td className="p-2">{count(month.inactive_contracts)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="mt-3 text-xs leading-5 text-[var(--crm-muted)]">
+        Fonte: {metric.source ?? "D4 · assinados_investimento"}; data: {metric.date_field ?? "data_inicio_origem"}. Último registro: {latestDate}.
+        {missingStatuses ? ` A origem não informa o status em ${count(missingStatuses)} registro(s); “ativos hoje” e “cancelados / inativos” usam a situação atual do vínculo no CRM.` : ""}
+        {" "}Os valores financeiros não constam nessa fonte. O saldo de cotas ativas do app é outra medida e não é misturado nesta contagem.
+      </p>
+    </Panel>
   );
 }
 
@@ -801,7 +855,7 @@ function ServopaPanel({
         />
       </div>
 
-      <section className="mt-4 rounded-xl border border-[var(--crm-border)] p-4"><h3 className="font-semibold">Clientes e vendas de consórcio por mês</h3><p className="my-2 text-xs text-[var(--crm-muted)]">Data da venda na Servopa. Cada CPF ou CNPJ conta uma vez por mês. Novo é quem fez a primeira compra registrada no histórico. Estornos são excluídos.</p><div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr>{["Mês","Compradores","Novos","Recorrentes","Contratos","Crédito vendido"].map(h=><th className="p-2" key={h}>{h}</th>)}</tr></thead><tbody>{[...(metric.months ?? [])].reverse().map(row=>{const m=row as typeof row & {buyers?:number;new_buyers?:number};return <tr key={m.month} className="border-t border-[var(--crm-border)]">{[monthYearLabel(m.month),m.buyers ?? "—",m.new_buyers ?? "—",m.buyers!=null && m.new_buyers!=null ? m.buyers-m.new_buyers : "—",m.contracts,amount(m.credit)].map((v,i)=><td className="p-2" key={i}>{v}</td>)}</tr>})}</tbody></table></div></section>
+      <section className="mt-4 rounded-xl border border-[var(--crm-border)] p-4"><h3 className="font-semibold">Clientes e vendas de consórcio por mês</h3><p className="my-2 text-xs text-[var(--crm-muted)]">Data da venda na Servopa. Cada CPF ou CNPJ conta uma vez por mês. Novo é quem fez a primeira compra registrada no histórico. Estornos são excluídos.</p><div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr>{["Mês","Compradores","Novos","Recorrentes","Contratos","Crédito vendido"].map(h=><th className="p-2" key={h}>{h}</th>)}</tr></thead><tbody>{[...(metric.months ?? [])].reverse().map(row=><tr key={row.month} className="border-t border-[var(--crm-border)]">{[monthYearLabel(row.month),count(row.buyers),count(row.new_buyers),count(Math.max(0,row.buyers-row.new_buyers)),count(row.contracts),amount(row.credit)].map((v,i)=><td className="p-2" key={i}>{v}</td>)}</tr>)}</tbody></table></div></section>
       <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(280px,.8fr)]">
         <section className="rounded-xl border border-[var(--crm-border)] p-4">
           <h3 className="text-sm font-semibold text-[var(--brand-text)]">Produção por segmento</h3>
