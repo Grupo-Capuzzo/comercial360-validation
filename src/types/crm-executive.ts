@@ -99,6 +99,38 @@ export type HealthPrimeExecutiveMetric = {
   months: HealthPrimeMonthMetric[];
 };
 
+export type AppPortfolioProductMetric = {
+  code: string;
+  name: string;
+  customer_summaries: number;
+  customers: number;
+  active_quotas: number;
+  principal_value: ExecutiveAmount;
+  latest_reported_return: ExecutiveAmount;
+  latest_reference: string | null;
+  source_rows: number;
+  pending_source_rows: number;
+  active_source_rows: number;
+  reserved_source_rows: number;
+  closed_source_rows: number;
+  included_in_validated_subtotal: boolean;
+  requires_reconciliation: boolean;
+  reconciliation_note: string | null;
+};
+
+export type AppPortfolioMetric = {
+  available: boolean;
+  financial_values_available?: boolean;
+  source?: string;
+  customer_product_summaries?: number;
+  validated_subtotal?: ExecutiveAmount;
+  pending_source_rows?: number;
+  collected_at?: string | null;
+  complete?: boolean;
+  coverage_note?: string;
+  products?: AppPortfolioProductMetric[];
+};
+
 export type ServopaDelinquencyMetric = {
   contracts: number;
   clients: number;
@@ -156,6 +188,7 @@ export type CrmExecutiveBranch = {
   months: CrmExecutiveMonth[];
   servopa: ServopaExecutiveMetric | null;
   health_prime?: HealthPrimeExecutiveMetric | null;
+  app_portfolio?: AppPortfolioMetric | null;
 };
 
 export type CrmExecutiveDashboardData = {
