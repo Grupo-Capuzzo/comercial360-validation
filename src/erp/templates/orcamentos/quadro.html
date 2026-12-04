@@ -5,7 +5,6 @@
   <div class="oc-board-actions">
     {% if arquivados %}<a class="btn-pill outline" href="{{ url_for('orcamentos.geral') }}">Voltar ao Kanban</a>
     {% else %}
-    <a class="btn-pill outline" href="{{ url_for('orc_pub.formulario') }}" target="_blank" rel="noopener">Abrir formulário</a>
     <button class="btn-pill outline" type="button" data-copiar-formulario data-url="{{ formulario_url }}">Copiar link do formulário</button>
     <span class="oc-form-link-status" id="oc-form-link-status" aria-live="polite"></span>
     <a class="btn-pill outline" href="{{ url_for('orcamentos.geral') }}?arquivados=1">Ver arquivados</a><button class="btn-pill" type="button" onclick="novoOrcamento()">{{ ic('add') }} Novo orçamento</button>{% endif %}
