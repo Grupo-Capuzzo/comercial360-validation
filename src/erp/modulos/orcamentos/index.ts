@@ -151,7 +151,7 @@ async function renderQuadro(slugs: string[], empresaAtiva: any, empresasAcessive
   const novoUrls = Object.fromEntries(empresasAcessiveis.map((e: any) => [e.slug, url_for("orcamentos.novo", { slug: e.slug })]));
   return render_template("orcamentos/quadro.html", await ctx(empresaAtiva, "quadro", {
     colunas, busca, prio, resp, usuarios, kpi, visao_geral: visaoGeral,
-    empresas_orc: empresasAcessiveis, filtro_empresa: filtroEmpresa, novo_urls: novoUrls, obras_orc: OBRAS, materiais_orc: MATERIAIS, andares_orc: ANDARES, urgencias_orc: URGENCIAS.map((x) => [x, x === "critica" ? "Crítica" : x.charAt(0).toUpperCase() + x.slice(1)]), arquivados: mostrarArquivadas,
+    empresas_orc: empresasAcessiveis, filtro_empresa: filtroEmpresa, novo_urls: novoUrls, obras_orc: OBRAS, materiais_orc: MATERIAIS, andares_orc: ANDARES, urgencias_orc: URGENCIAS.map((x) => [x, x === "critica" ? "Crítica" : x.charAt(0).toUpperCase() + x.slice(1)]), arquivados: mostrarArquivadas, formulario_url: url_for("orc_pub.formulario", { _external: true }),
   }));
 }
 function csrf() { portal.checar_csrf(); }
