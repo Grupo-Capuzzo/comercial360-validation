@@ -4,7 +4,11 @@
   <div><div class="eyebrow-line">{{ 'Grupo Capuzzo' if visao_geral else empresa.nome }}</div><h1>{{ 'Orçamentos arquivados' if arquivados else 'Orçamentos' }}</h1><p>{{ 'Pedidos que foram retirados do quadro e podem ser restaurados.' if arquivados else 'Pedidos internos e de clientes seguem a mesma trilha. No computador, arraste qualquer cartão; no celular, use o puxador ⠿.' }}</p></div>
   <div class="oc-board-actions">
     {% if arquivados %}<a class="btn-pill outline" href="{{ url_for('orcamentos.geral') }}">Voltar ao Kanban</a>
-    {% else %}<a class="btn-pill outline" href="{{ url_for('orcamentos.geral') }}?arquivados=1">Ver arquivados</a><button class="btn-pill" type="button" onclick="novoOrcamento()">{{ ic('add') }} Novo orçamento</button>{% endif %}
+    {% else %}
+    <a class="btn-pill outline" href="{{ url_for('orc_pub.formulario') }}" target="_blank" rel="noopener">Abrir formulário</a>
+    <button class="btn-pill outline" type="button" data-copiar-formulario data-url="{{ formulario_url }}">Copiar link do formulário</button>
+    <span class="oc-form-link-status" id="oc-form-link-status" aria-live="polite"></span>
+    <a class="btn-pill outline" href="{{ url_for('orcamentos.geral') }}?arquivados=1">Ver arquivados</a><button class="btn-pill" type="button" onclick="novoOrcamento()">{{ ic('add') }} Novo orçamento</button>{% endif %}
   </div>
 </div>
 {% if not arquivados %}
@@ -67,6 +71,7 @@
 </div>
 <style>
   .oc-board-actions{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap}
+  .oc-form-link-status{font-size:.78rem;color:var(--muted)}
   .oc-card-shell{display:grid;grid-template-columns:25px minmax(0,1fr);gap:.35rem .4rem;align-items:start;border:1px solid color-mix(in srgb,var(--pc,#789) 22%,#dce2ea);border-radius:12px;background:#fff;padding:.5rem;margin:.4rem 0;box-shadow:0 2px 7px #152b4510}
   .oc-card-shell.arrastando{opacity:.35}.oc-card-shell .oc-card{grid-column:2;grid-row:1;margin:0;border:0;box-shadow:none;padding:.25rem 0;text-decoration:none;color:inherit;min-width:0;cursor:grab}
   .oc-card-shell.arrastando .oc-card{cursor:grabbing}
@@ -80,6 +85,30 @@
   .oc-col.alvo{outline:2px dashed #328bdd;outline-offset:3px}
   body.oc-arrastando{user-select:none}
 </style>
+<script>
+(function () {
+  const button=document.querySelector('[data-copiar-formulario]');
+  if(!button)return;
+  const status=document.getElementById('oc-form-link-status');
+  button.addEventListener('click',async()=>{
+    const link=button.dataset.url;
+    try{
+      if(navigator.clipboard&&window.isSecureContext) await navigator.clipboard.writeText(link);
+      else{
+        const field=document.createElement('textarea');
+        field.value=link;field.style.position='fixed';field.style.opacity='0';
+        document.body.appendChild(field);field.select();
+        const copied=document.execCommand('copy');field.remove();
+        if(!copied)throw new Error('clipboard indisponível');
+      }
+      status.textContent='Link copiado.';
+    }catch{
+      window.prompt('Copie o link do formulário:',link);
+      status.textContent='O link está pronto para copiar.';
+    }
+  });
+})();
+</script>
 <script>
 (function () {
   const kb=document.getElementById('oc-kb');if(!kb)return;
