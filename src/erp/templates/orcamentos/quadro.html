@@ -1,7 +1,7 @@
 {% extends "orcamentos/_layout.html" %}
 {% block orc_conteudo %}
 <div class="oc-head">
-  <div><div class="eyebrow-line">{{ 'Grupo Capuzzo' if visao_geral else empresa.nome }}</div><h1>{{ 'Orçamentos arquivados' if arquivados else 'Orçamentos' }}</h1><p>{{ 'Pedidos que foram retirados do quadro e podem ser restaurados.' if arquivados else 'Pedidos internos e de clientes seguem a mesma trilha.' }}</p></div>
+  <div><div class="eyebrow-line">{{ 'Grupo Capuzzo' if visao_geral else empresa.nome }}</div><h1>{{ 'Orçamentos arquivados' if arquivados else 'Orçamentos' }}</h1><p>{{ 'Pedidos que foram retirados do quadro e podem ser restaurados.' if arquivados else 'Pedidos internos e de clientes seguem a mesma trilha. No computador, arraste qualquer cartão; no celular, use o puxador ⠿.' }}</p></div>
   <div class="oc-board-actions">
     {% if arquivados %}<a class="btn-pill outline" href="{{ url_for('orcamentos.geral') }}">Voltar ao Kanban</a>
     {% else %}<a class="btn-pill outline" href="{{ url_for('orcamentos.geral') }}?arquivados=1">Ver arquivados</a><button class="btn-pill" type="button" onclick="novoOrcamento()">{{ ic('add') }} Novo orçamento</button>{% endif %}
@@ -31,7 +31,7 @@
       <div class="oc-card-shell" data-id="{{ o.id }}" data-chave="{{ o.origem }}-{{ o.id }}" data-origem="{{ o.origem }}" data-status="{{ o.status }}" data-acao="{{ o.acao }}" style="--pc:{{ o.prio_cor }}">
         {% if not arquivados and o.status != 'lancado' %}<button type="button" class="oc-grip" aria-label="Arrastar para outra etapa" title="Arraste por aqui para mover">⠿</button>{% endif %}
         <a class="oc-card" href="{{ o.href }}">
-          <b>{{ o.titulo }}</b>
+          <b title="Clique para abrir. Arraste o cartão para mover entre etapas.">{{ o.titulo }}</b>
           <span class="oc-tags">
             <span class="oc-tag" style="--tc:{{ o.prio_cor }}">{{ o.prio_nome }}</span>
             {% if visao_geral and filtro_empresa == 'todas' %}<span class="oc-tag" style="--tc:#7a6aa8">{{ o.obra_nome }}</span>{% endif %}
@@ -68,7 +68,8 @@
 <style>
   .oc-board-actions{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap}
   .oc-card-shell{display:grid;grid-template-columns:25px minmax(0,1fr);gap:.35rem .4rem;align-items:start;border:1px solid color-mix(in srgb,var(--pc,#789) 22%,#dce2ea);border-radius:12px;background:#fff;padding:.5rem;margin:.4rem 0;box-shadow:0 2px 7px #152b4510}
-  .oc-card-shell.arrastando{opacity:.35}.oc-card-shell .oc-card{grid-column:2;grid-row:1;margin:0;border:0;box-shadow:none;padding:.25rem 0;text-decoration:none;color:inherit;min-width:0}
+  .oc-card-shell.arrastando{opacity:.35}.oc-card-shell .oc-card{grid-column:2;grid-row:1;margin:0;border:0;box-shadow:none;padding:.25rem 0;text-decoration:none;color:inherit;min-width:0;cursor:grab}
+  .oc-card-shell.arrastando .oc-card{cursor:grabbing}
   .oc-grip{grid-column:1;grid-row:1;border:0;background:transparent;color:#8793a3;font-size:1.3rem;line-height:1.2;padding:.2rem;cursor:grab;touch-action:none;user-select:none}
   .oc-card-controls{grid-column:1/-1;display:flex;gap:.45rem;align-items:center;justify-content:flex-end;flex-wrap:wrap;border-top:1px solid #edf0f3;padding-top:.4rem}
   .oc-card-controls form{margin:0}.oc-mover-label{display:flex;align-items:center;gap:.35rem;color:var(--muted);font-size:.75rem}
@@ -83,7 +84,7 @@
 (function () {
   const kb=document.getElementById('oc-kb');if(!kb)return;
   const csrf=kb.dataset.csrf, archived=kb.dataset.arquivados==='1';
-  let dragging=null,ghost=null,offsetX=0,offsetY=0,startX=0,startY=0,active=false,target=null,marker=null,ignoreClick=false;
+  let dragging=null,ghost=null,pointerId=null,offsetX=0,offsetY=0,startX=0,startY=0,active=false,target=null,marker=null,ignoreClick=false;
   function listAt(x,y){const el=document.elementFromPoint(x,y),col=el&&el.closest('.oc-col');const list=col&&col.querySelector('.oc-lista');return list&&list.dataset.drop?list:null}
   function clearTarget(){kb.querySelectorAll('.oc-col.alvo').forEach(x=>x.classList.remove('alvo'));if(marker)marker.remove();marker=null}
   function counts(){kb.querySelectorAll('.oc-col').forEach(col=>{const n=col.querySelector('.oc-col-h small');if(n)n.textContent=String(col.querySelectorAll('.oc-card-shell').length)})}
@@ -107,13 +108,16 @@
     move(shell,destination).then(()=>{if(shell.dataset.status!==destination)select.value=shell.dataset.status});
   });
   kb.addEventListener('pointerdown',e=>{
-    const handle=e.target.closest&&e.target.closest('.oc-grip');if(!handle||archived||e.button>0)return;
-    const shell=handle.closest('.oc-card-shell');if(!shell||shell.dataset.status==='lancado')return;
+    const handle=e.target.closest&&e.target.closest('.oc-grip');
+    const shell=handle?handle.closest('.oc-card-shell'):(e.target.closest&&e.target.closest('.oc-card-shell'));
+    if(!shell||archived||e.button>0||shell.dataset.status==='lancado')return;
+    if(!handle&&e.target.closest('.oc-card-controls,button,select,input,textarea,form'))return;
+    pointerId=e.pointerId;
     dragging=shell;startX=e.clientX;startY=e.clientY;active=false;
     const rect=shell.getBoundingClientRect();offsetX=e.clientX-rect.left;offsetY=e.clientY-rect.top;
   });
   window.addEventListener('pointermove',e=>{
-    if(!dragging)return;
+    if(!dragging||e.pointerId!==pointerId)return;
     if(!active){
       if(Math.abs(e.clientX-startX)+Math.abs(e.clientY-startY)<7)return;
       active=true;document.body.classList.add('oc-arrastando');
@@ -131,7 +135,7 @@
     const r=kb.getBoundingClientRect();if(e.clientX>r.right-60)kb.scrollLeft+=18;else if(e.clientX<r.left+60)kb.scrollLeft-=18;
   },{passive:false});
   function end(e){
-    if(!dragging)return;const shell=dragging;dragging=null;
+    if(!dragging||e.pointerId!==pointerId)return;const shell=dragging;dragging=null;pointerId=null;
     if(!active)return;
     ignoreClick=true;setTimeout(()=>ignoreClick=false,300);document.body.classList.remove('oc-arrastando');if(ghost)ghost.remove();ghost=null;
     const list=target,mark=marker,previous=shell.dataset.status,source=shell.parentNode,next=shell.nextSibling;target=null;
