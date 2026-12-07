@@ -53,7 +53,9 @@ export function CrmCommercialHome({ context, onOpenPipeline }: { context: CrmSco
     return () => window.clearInterval(timer);
   }, []);
 
-  const incoming = useMemo(() => leads.filter((lead) => !opportunityId(lead) && lead.status.toLowerCase() === "novo"), [leads]);
+  const incoming = useMemo(() => leads
+    .filter((lead) => !opportunityId(lead) && lead.status.toLowerCase() === "novo")
+    .sort((a, b) => new Date(b.data_entrada).getTime() - new Date(a.data_entrada).getTime()), [leads]);
   const openTasks = useMemo(() => (crm?.tasks ?? []).filter((task) => !["concluida", "concluído", "concluido", "cancelada", "cancelado"].includes(task.status.toLowerCase())), [crm]);
   const overdue = openTasks.filter((task) => task.prazo_em && new Date(task.prazo_em).getTime() < now);
   const dueSoon = openTasks.filter((task) => withinMinutes(task.prazo_em, 60, now));
