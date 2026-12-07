@@ -27,6 +27,8 @@ export type CrmExecutiveLeadProduct = {
   total: number;
   in_funnel: number;
   out_of_funnel: number;
+  new_for_follow_up: number;
+  not_converted_count: number;
   lost_count: number;
   objective_known: number;
   objective_home: number;
@@ -41,6 +43,8 @@ export type CrmExecutiveLeadMetrics = {
   total: number;
   in_funnel: number;
   out_of_funnel: number;
+  new_for_follow_up: number;
+  not_converted_count: number;
   lost_count: number;
   objective_known: number;
   credit_known: number;
