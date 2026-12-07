@@ -6,6 +6,7 @@ import { ClientsPage } from "@/components/clients/clients-page";
 import { CrmPage } from "@/components/crm/crm-page";
 import { CrmScopeContextProvider } from "@/components/crm/scope-context";
 import { CrmExecutiveDashboard } from "@/components/crm/crm-executive-dashboard";
+import { CrmCommercialHome } from "@/components/crm/crm-commercial-home";
 import { LeadsPage } from "@/components/leads/leads-page";
 import { ProductsPage } from "@/components/products/products-page";
 import { EMPRESAS } from "@/components/portal-grupo/portal-data";
@@ -56,6 +57,7 @@ function Interactions({ scope }: { scope: string }) {
 }
 
 const tabs = [
+  ["today", "Comercial hoje"],
   ["dashboard", "Dashboard"],
   ["pipeline", "Pipeline e tarefas"],
   ["clients", "Clientes"],
@@ -69,13 +71,14 @@ export function CrmWorkspace({
 }: {
   context: CrmScopeContext;
 }) {
-  const [tab, setTab] = useState<string>("dashboard");
+  const [tab, setTab] = useState<string>("today");
   const [visitedTabs, setVisitedTabs] = useState<Set<string>>(
-    () => new Set(["dashboard"]),
+    () => new Set(["today"]),
   );
   const company = EMPRESAS.find((item) => item.slug === context.scope);
   const prefetchTab = (id: string) => {
-    const kinds = id === "pipeline" ? ["pipeline", "opportunities", "tasks"]
+    const kinds = id === "today" ? ["pipeline", "opportunities", "tasks", "leads", "products"]
+      : id === "pipeline" ? ["pipeline", "opportunities", "tasks"]
       : id === "clients" ? ["clients", "birthdays"]
         : id === "leads" ? ["leads", "products"]
           : id === "products" ? ["products"]
@@ -148,6 +151,12 @@ export function CrmWorkspace({
             </nav>
 
             <div key={context.scope}>
+              {visitedTabs.has("today") ? (
+                <div hidden={tab !== "today"}><CrmCommercialHome context={context} onOpenPipeline={() => {
+                  setTab("pipeline");
+                  setVisitedTabs((current) => current.has("pipeline") ? current : new Set(current).add("pipeline"));
+                }} /></div>
+              ) : null}
               {visitedTabs.has("pipeline") ? (
                 <div hidden={tab !== "pipeline"}><CrmPage /></div>
               ) : null}
