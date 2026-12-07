@@ -91,7 +91,7 @@ function mergeProducts(branches: CrmExecutiveBranch[], canViewValues: boolean) {
 }
 
 function mergeLeadMetrics(branches: CrmExecutiveBranch[]): CrmExecutiveLeadMetrics {
-  const total = { total: 0, in_funnel: 0, out_of_funnel: 0, lost_count: 0, objective_known: 0, credit_known: 0, installment_known: 0, simulation_requested: 0, cazu_november: 0 };
+  const total = { total: 0, in_funnel: 0, out_of_funnel: 0, new_for_follow_up: 0, not_converted_count: 0, lost_count: 0, objective_known: 0, credit_known: 0, installment_known: 0, simulation_requested: 0, cazu_november: 0 };
   const products = new Map<string, CrmExecutiveLeadProduct>();
   for (const branch of branches) {
     const metrics = branch.lead_metrics;
@@ -103,7 +103,7 @@ function mergeLeadMetrics(branches: CrmExecutiveBranch[]): CrmExecutiveLeadMetri
         products.set(product.code, { ...product });
         continue;
       }
-      for (const key of ["total", "in_funnel", "out_of_funnel", "lost_count", "objective_known", "objective_home", "objective_vehicle", "credit_known", "installment_known", "simulation_requested", "cazu_november"] as const) {
+      for (const key of ["total", "in_funnel", "out_of_funnel", "new_for_follow_up", "not_converted_count", "lost_count", "objective_known", "objective_home", "objective_vehicle", "credit_known", "installment_known", "simulation_requested", "cazu_november"] as const) {
         current[key] += product[key] ?? 0;
       }
     }
@@ -566,7 +566,7 @@ export function CrmExecutiveDashboard({ context }: { context: CrmScopeContext })
           </section>
 
           <LeadHistory key={context.general ? selectedBranch : context.scope} scope={context.general && selectedBranch !== "todas" ? selectedBranch : context.scope} />
-          <section aria-label="Indicadores de leads recebidos" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+          <section aria-label="Indicadores de leads recebidos" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
             <MetricCard
               label="Leads recebidos"
               value={count(totals.leadMetrics.total)}
@@ -583,11 +583,19 @@ export function CrmExecutiveDashboard({ context }: { context: CrmScopeContext })
               accent
             />
             <MetricCard
-              label="Fora do funil"
-              value={count(totals.leadMetrics.out_of_funnel)}
-              detail="Aguardam encaminhamento para acompanhamento"
-              breakdown={leadRows(l=>!linked(l))}
-              source="Leads da central ainda sem oportunidade vinculada no CRM."
+              label="Novos para follow-up"
+              value={count(totals.leadMetrics.new_for_follow_up)}
+              detail="Status novo e sem oportunidade no CRM"
+              breakdown={leadRows(l=>!linked(l) && l.status?.toLowerCase()==="novo")}
+              source="Leads classificados como novos que ainda não têm oportunidade vinculada."
+              accent
+            />
+            <MetricCard
+              label="Não convertidos"
+              value={count(totals.leadMetrics.not_converted_count)}
+              detail="Classificados como não conversão, fora do funil"
+              breakdown={leadRows(l=>!linked(l) && ["nao_convertido","perdido"].includes(l.status?.toLowerCase() ?? ""))}
+              source="Leads sem oportunidade vinculada e classificados como não convertidos ou perdidos."
             />
             <MetricCard
               label="Com objetivo informado"
@@ -708,7 +716,7 @@ export function CrmExecutiveDashboard({ context }: { context: CrmScopeContext })
                     <tr className="border-b border-[var(--crm-border)]">
                       <th className="pb-3 pr-3 font-medium">Produto</th>
                       <th className="px-2 pb-3 text-right font-medium">Leads</th>
-                      <th className="px-2 pb-3 text-right font-medium">No funil</th>
+                      <th className="px-2 pb-3 text-right font-medium">Acompanhamento</th>
                       <th className="px-2 pb-3 text-right font-medium">Imóvel</th>
                       <th className="px-2 pb-3 text-right font-medium">Veículo</th>
                       <th className="px-2 pb-3 text-right font-medium">Crédito informado</th>
@@ -720,7 +728,7 @@ export function CrmExecutiveDashboard({ context }: { context: CrmScopeContext })
                       <tr className="border-b border-[var(--crm-border)] last:border-0" key={product.code}>
                         <td className="py-3 pr-3 font-semibold text-[var(--brand-text)]">{product.name}</td>
                         <td className="px-2 py-3 text-right text-[var(--brand-text)]">{count(product.total)}</td>
-                        <td className="px-2 py-3 text-right text-[var(--brand-text)]">{count(product.in_funnel)}<span className="block text-[var(--crm-muted)]">{count(product.out_of_funnel)} fora</span></td>
+                        <td className="px-2 py-3 text-right text-[var(--brand-text)]">{count(product.in_funnel)}<span className="block text-[var(--crm-muted)]">{count(product.new_for_follow_up)} novos · {count(product.not_converted_count)} não convertidos</span></td>
                         <td className="px-2 py-3 text-right text-[var(--brand-text)]">{count(product.objective_home)}</td>
                         <td className="px-2 py-3 text-right text-[var(--brand-text)]">{count(product.objective_vehicle)}</td>
                         <td className="px-2 py-3 text-right text-[var(--brand-text)]">{count(product.credit_known)}<span className="block text-[var(--crm-muted)]">parcela: {count(product.installment_known)}</span></td>
