@@ -33,6 +33,8 @@ export function CrmCommercialHome({ context, onOpenPipeline }: { context: CrmSco
   const [crm, setCrm] = useState<HomeData | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [sendingLeadId, setSendingLeadId] = useState<string | null>(null);
+  const [showAllIncoming, setShowAllIncoming] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
 
@@ -101,6 +103,46 @@ export function CrmCommercialHome({ context, onOpenPipeline }: { context: CrmSco
     } finally { setBusy(false); }
   }
 
+  async function startFollowUp(lead: LeadCentralRow) {
+    setSendingLeadId(lead.lead_id);
+    setMessage(null);
+    try {
+      const converted = await sendLeadToCrm(lead.lead_id, context.scope);
+      if (!converted.ok || !converted.oportunidadeId) {
+        setMessage(`Não foi possível encaminhar ${lead.nome} ao funil: ${converted.error || "erro não identificado"}.`);
+        return;
+      }
+
+      const existingTask = (crm?.tasks ?? []).find((task) =>
+        task.oportunidade_id === converted.oportunidadeId
+        && !["concluida", "concluído", "concluido", "cancelada", "cancelado"].includes(task.status.toLowerCase()),
+      );
+      if (existingTask) {
+        setMessage(`${lead.nome} já está no funil e tem uma tarefa de follow-up aberta.`);
+        await refresh();
+        return;
+      }
+
+      const deadline = new Date(new Date(lead.data_entrada).getTime() + 30 * 60_000).toISOString();
+      const task = await createCrmTask({
+        oportunidadeId: converted.oportunidadeId,
+        titulo: `Primeiro contato: ${lead.nome}`,
+        descricao: "Realizar o primeiro contato e registrar o resultado no CRM.",
+        tipo: "follow_up",
+        prioridade: "alta",
+        prazoEm: deadline,
+      }, context.scope);
+      setMessage(task.ok
+        ? `${lead.nome} entrou no funil. A tarefa de primeiro contato foi atribuída ao seu usuário e vence 30 minutos após o cadastro${new Date(deadline).getTime() < Date.now() ? " (atrasada)" : ""}.`
+        : `${lead.nome} entrou no funil, mas a tarefa não foi criada: ${task.error || "erro não identificado"}.`);
+      await refresh();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Não foi possível iniciar o follow-up.");
+    } finally {
+      setSendingLeadId(null);
+    }
+  }
+
   return <div className="space-y-5">
     <header className={panel}>
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
@@ -113,7 +155,7 @@ export function CrmCommercialHome({ context, onOpenPipeline }: { context: CrmSco
         <Summary label="Prazos na próxima hora" value={dueSoon.length} />
         <Summary label="Oportunidades sem próximo passo" value={noNextAction.length} warn={noNextAction.length > 0} />
       </div>
-      <p className="mt-3 text-xs text-slate-500">Meta inicial: primeiro contato em até 30 minutos após o cadastro. Avisos exibidos nesta tela; o horário comercial e canais externos podem ser configurados depois.</p>
+      <p className="mt-3 text-xs text-slate-500">Meta inicial: primeiro contato em até 30 minutos corridos após o cadastro. O prazo já vencido aparece como atrasado; avisos externos e horário comercial podem ser configurados depois.</p>
     </header>
 
     {loadError ? <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900" role="alert">Não foi possível carregar todos os dados do comercial: {loadError}</p> : null}
@@ -124,7 +166,8 @@ export function CrmCommercialHome({ context, onOpenPipeline }: { context: CrmSco
         <div className="flex items-center justify-between gap-2"><h3 className="text-lg font-semibold">O que precisa de atenção</h3><span className="text-xs text-slate-500">Atualizado ao abrir a tela</span></div>
         <div className="mt-4 space-y-3">
           {overdue.slice(0, 5).map((task) => <article className="rounded-xl border border-red-200 bg-red-50 p-3" key={task.tarefa_id}><p className="font-medium">Atrasada · {task.titulo}</p><p className="text-sm text-slate-600">{task.nome_cliente || "Oportunidade"}{task.responsavel_nome ? ` · ${task.responsavel_nome}` : ""}</p>{context.can_write ? <button className="mt-2 text-sm font-semibold text-red-800 underline" disabled={busy} onClick={() => void finishTask(task.tarefa_id)} type="button">Marcar concluída</button> : null}</article>)}
-          {incoming.slice(0, 5).map((lead) => <article className="rounded-xl border border-amber-200 bg-amber-50 p-3" key={lead.lead_id}><p className="font-medium">Lead aguardando entrada no funil · {lead.nome}</p><p className="text-sm text-slate-600">{lead.produto_nome} · recebido {new Date(lead.data_entrada).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}</p></article>)}
+          {incoming.slice(0, showAllIncoming ? incoming.length : 5).map((lead) => <article className="rounded-xl border border-amber-200 bg-amber-50 p-3" key={lead.lead_id}><p className="font-medium">Lead aguardando entrada no funil · {lead.nome}</p><p className="text-sm text-slate-600">{lead.produto_nome} · recebido {new Date(lead.data_entrada).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}</p>{context.can_write ? <button className="mt-2 rounded-lg bg-amber-900 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50" disabled={Boolean(sendingLeadId) || busy} onClick={() => void startFollowUp(lead)} type="button">{sendingLeadId === lead.lead_id ? "Encaminhando…" : "Encaminhar e criar follow-up"}</button> : null}</article>)}
+          {incoming.length > 5 ? <button className="rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm font-semibold text-amber-900 hover:bg-amber-100" onClick={() => setShowAllIncoming((value) => !value)} type="button">{showAllIncoming ? "Mostrar os 5 mais recentes" : `Ver todos os leads novos (${incoming.length})`}</button> : null}
           {noNextAction.slice(0, 5).map((item) => <article className="rounded-xl border border-slate-200 p-3" key={item.oportunidade_id}><p className="font-medium">Sem próximo passo · {item.nome_prospect || item.nome_cliente || item.titulo}</p><p className="text-sm text-slate-600">{item.produto_nome || "Produto não informado"}{item.responsavel_nome ? ` · ${item.responsavel_nome}` : ""}</p></article>)}
           {overdue.length === 0 && incoming.length === 0 && noNextAction.length === 0 ? <p className="rounded-xl bg-emerald-50 p-4 text-sm text-emerald-900">Tudo em dia. Siga acompanhando as tarefas com vencimento próximo.</p> : null}
         </div>
