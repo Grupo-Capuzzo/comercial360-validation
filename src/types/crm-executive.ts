@@ -244,3 +244,17 @@ export type CrmExecutiveDashboardData = {
   generated_at: string;
   branches: CrmExecutiveBranch[];
 };
+
+export type CrmNotificationSummary = {
+  configuracao: {
+    timezone: string;
+    hora_inicio: string;
+    hora_fim: string;
+    minutos_sla_especialista: number;
+    dias_uteis: number[];
+    cazu_24h: boolean;
+  };
+  pendentes: Record<string, number>;
+  whatsapp_delegado: number;
+  atualizado_em: string;
+};

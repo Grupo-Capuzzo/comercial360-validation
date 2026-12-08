@@ -8,7 +8,7 @@ export const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-
 export function validScope(value: string) {
   return value === "geral" || companySlugs.some(slug => slug === value) || uuidPattern.test(value);
 }
-export const readKinds = ["pipeline", "opportunities", "tasks", "interactions", "clients", "birthdays", "products", "leads", "dashboard", "executive", "registered_contracts"] as const;
+export const readKinds = ["pipeline", "opportunities", "tasks", "interactions", "clients", "birthdays", "products", "leads", "dashboard", "executive", "registered_contracts", "notifications"] as const;
 export type ReadKind = typeof readKinds[number];
 export const actions = ["crm_mover_oportunidade", "crm_atualizar_oportunidade", "crm_criar_tarefa", "crm_concluir_tarefa", "crm_excluir_oportunidade", "crm_excluir_tarefa", "lead_create", "lead_status", "lead_criar_oportunidade", "lead_delete"] as const;
 export function parsePage(value: string | null) {

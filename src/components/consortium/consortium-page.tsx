@@ -31,6 +31,8 @@ function isYes(value: string | null) {
   return ["sim", "s", "yes", "true"].includes(normalized);
 }
 
+const SERVOPA_SALES_URL = "https://www.consorcioservopa.com.br/vendas/grupos";
+
 export function ConsortiumPage() {
   const [leads, setLeads] = useState<LeadCentralRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -160,6 +162,17 @@ export function ConsortiumPage() {
           interesse em simulação, perfil financeiro
           e estágio de atendimento.
         </p>
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <a
+            className="inline-flex min-h-10 items-center justify-center rounded-xl bg-[var(--navy)] px-4 text-sm font-semibold text-white transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--gold)]"
+            href={SERVOPA_SALES_URL}
+            rel="noreferrer"
+            target="_blank"
+          >
+            Abrir vendas Servopa
+          </a>
+          <span className="text-xs text-slate-500">O especialista conclui a venda no sistema oficial; documentos no Portal são opcionais.</span>
+        </div>
       </section>
 
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
