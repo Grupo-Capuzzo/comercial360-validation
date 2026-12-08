@@ -26,6 +26,11 @@ export async function GET(request: Request, { params }: Context) {
       if (result.error) crmDatabaseError(result.error);
       return Response.json({ rows: [result.data], next: null }, { headers });
     }
+    if (kind === "registered_contracts") {
+      const result = await db.schema("api_comercial").rpc("crm_escopo_contratos_registrados", { p_escopo: escopo });
+      if (result.error) crmDatabaseError(result.error);
+      return Response.json({ rows: [result.data], next: null }, { headers });
+    }
     if (kind === "birthdays") {
       const result = await db.schema("api_comercial").rpc("crm_escopo_aniversarios", { p_escopo: escopo });
       if (result.error) crmDatabaseError(result.error);

@@ -103,6 +103,39 @@ export type HealthPrimeExecutiveMetric = {
   months: HealthPrimeMonthMetric[];
 };
 
+export type RegisteredContractsMonth = {
+  month: string;
+  contracts: number;
+  clients: number;
+  active_contracts: number;
+  inactive_contracts: number;
+  source_status_missing: number;
+};
+
+export type RegisteredContractsService = {
+  product_id: string;
+  code: string;
+  name: string;
+  category: string;
+  company_code: string;
+  company: string;
+  contracts: number;
+  clients: number;
+  active_contracts: number;
+  inactive_contracts: number;
+  source_status_missing: number;
+  latest_contract_date: string | null;
+};
+
+export type RegisteredContractsReport = {
+  available: boolean;
+  source: string;
+  start_date: string;
+  latest_contract_date: string | null;
+  months: RegisteredContractsMonth[];
+  services: RegisteredContractsService[];
+};
+
 export type AppPortfolioProductMetric = {
   code: string;
   name: string;

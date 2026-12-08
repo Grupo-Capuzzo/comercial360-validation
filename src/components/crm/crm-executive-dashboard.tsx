@@ -7,6 +7,7 @@ import type { CrmOpportunityRow, LeadCentralRow } from "@/types/database";
 import { useRouter } from "next/navigation";
 
 import { loadCrmExecutiveDashboard } from "@/services/crm-executive.service";
+import { loadRegisteredContracts } from "@/services/crm-contracts.service";
 import type { CrmScopeContext } from "@/lib/crm/scope";
 import type {
   CrmExecutiveBranch,
@@ -20,7 +21,7 @@ import type {
   AppPortfolioMetric,
   AppPortfolioProductMetric,
   ExecutiveAmount,
-  HealthPrimeExecutiveMetric,
+  RegisteredContractsReport,
   ServopaExecutiveMetric,
 } from "@/types/crm-executive";
 
@@ -434,6 +435,15 @@ export function CrmExecutiveDashboard({ context }: { context: CrmScopeContext })
   }, [data?.can_view_values, visibleBranches]);
 
   const recordScope = context.general && selectedBranch !== "todas" ? selectedBranch : context.scope;
+  const [contractReportState, setContractReportState] = useState<{ scope: string; result: Awaited<ReturnType<typeof loadRegisteredContracts>> } | null>(null);
+  useEffect(() => {
+    let current = true;
+    void loadRegisteredContracts(recordScope).then((result) => {
+      if (current) setContractReportState({ scope: recordScope, result });
+    });
+    return () => { current = false; };
+  }, [recordScope]);
+  const contractReport = contractReportState?.scope === recordScope ? contractReportState.result : null;
   const [records,setRecords] = useState<{scope:string;leads:LeadCentralRow[];ops:CrmOpportunityRow[]}|null>(null);
   useEffect(()=>{
     let current=true;
@@ -449,7 +459,6 @@ export function CrmExecutiveDashboard({ context }: { context: CrmScopeContext })
   const linked=(l:LeadCentralRow)=>Boolean(l.detalhes && typeof l.detalhes==="object" && !Array.isArray(l.detalhes) && l.detalhes.crm_oportunidade_id);
   const proposalValue = totals.stages.find((stage) => stage.code.toUpperCase() === "PROPOSTA")?.value ?? null;
   const servopa = visibleBranches.find((branch) => branch.scope === "cred")?.servopa ?? null;
-  const healthPrime = visibleBranches.find((branch) => branch.scope === "assessoria")?.health_prime ?? null;
   const appPortfolio = mergeAppPortfolio(visibleBranches, data?.can_view_values ?? false);
   const canOpenCredProposalTool = (data?.branches ?? []).some((branch) => branch.scope === "cred");
   const maxStageCount = Math.max(1, ...totals.stages.map((stage) => stage.count));
@@ -742,7 +751,8 @@ export function CrmExecutiveDashboard({ context }: { context: CrmScopeContext })
           </Panel>
 
           {servopa ? <ServopaPanel metric={servopa} monthlyAverage={monthlySalesAverage} canViewValues={data?.can_view_values ?? false} /> : null}
-          {healthPrime ? <HealthPrimePanel metric={healthPrime} /> : null}
+          {contractReport?.ok ? <RegisteredContractsPanel metric={contractReport.data} /> : null}
+          {contractReport && !contractReport.ok ? <Panel title="Contratos registrados · todos os serviços desde jul/2026"><EmptyState message="Não foi possível carregar os contratos registrados para este escopo." /></Panel> : null}
           {appPortfolio ? <AppPortfolioPanel metric={appPortfolio} canViewValues={data?.can_view_values ?? false} /> : null}
 
           <p className="text-right text-[11px] text-[var(--crm-muted)]">
@@ -754,53 +764,34 @@ export function CrmExecutiveDashboard({ context }: { context: CrmScopeContext })
   );
 }
 
-function HealthPrimePanel({ metric }: { metric: HealthPrimeExecutiveMetric }) {
-  if (!metric.available) {
-    return (
-      <Panel title="Condomínio Saúde Prime · contratos registrados" description="Produção contratual consolidada da Capuzzo Assessoria.">
-        <EmptyState message="A produção por vendedor ainda não está vinculada para esta conta." />
-      </Panel>
-    );
-  }
-
-  const months = (metric.months ?? []).slice(-6);
-  const missingStatuses = months.reduce((total, month) => total + month.source_status_missing, 0);
+function RegisteredContractsPanel({ metric }: { metric: RegisteredContractsReport }) {
   const latestDate = metric.latest_contract_date
     ? new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeZone: "UTC" }).format(new Date(`${metric.latest_contract_date}T12:00:00Z`))
     : "sem registro";
+  const months = (metric.months ?? []).slice(-6).reverse();
+  const services = metric.services ?? [];
+  const missingStatuses = services.reduce((total, service) => total + service.source_status_missing, 0);
 
   return (
-    <Panel
-      title="Condomínio Saúde Prime · contratos registrados"
-      description="Contratos da fonte D4 agrupados pela data de início registrada."
-    >
+    <Panel title="Contratos registrados · todos os serviços desde jul/2026" description="Produção contratual agrupada por mês e serviço, pela data de início registrada.">
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[600px] text-left text-sm">
-          <thead>
-            <tr className="text-xs text-[var(--crm-muted)]">
-              {["Mês", "Contratos registrados", "Clientes", "Ativos hoje", "Cancelados / inativos"].map((label) => (
-                <th className="p-2" key={label}>{label}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {months.map((month) => (
-              <tr className="border-t border-[var(--crm-border)]" key={month.month}>
-                <td className="p-2">{monthYearLabel(month.month)}</td>
-                <td className="p-2 font-semibold">{count(month.contracts)}</td>
-                <td className="p-2">{count(month.clients)}</td>
-                <td className="p-2">{count(month.active_contracts)}</td>
-                <td className="p-2">{count(month.inactive_contracts)}</td>
-              </tr>
-            ))}
-          </tbody>
+        <table className="w-full min-w-[640px] text-left text-sm">
+          <thead><tr className="text-xs text-[var(--crm-muted)]">{["Mês", "Contratos", "Clientes", "Ativos hoje", "Cancelados / inativos", "Sem situação"].map((label) => <th className="p-2" key={label}>{label}</th>)}</tr></thead>
+          <tbody>{months.map((month) => <tr className="border-t border-[var(--crm-border)]" key={month.month}>
+            <td className="p-2">{monthYearLabel(month.month)}</td><td className="p-2 font-semibold">{count(month.contracts)}</td><td className="p-2">{count(month.clients)}</td><td className="p-2">{count(month.active_contracts)}</td><td className="p-2">{count(month.inactive_contracts)}</td><td className="p-2">{count(month.source_status_missing)}</td>
+          </tr>)}</tbody>
         </table>
       </div>
-      <p className="mt-3 text-xs leading-5 text-[var(--crm-muted)]">
-        Fonte: {metric.source ?? "D4 · assinados_investimento"}; data: {metric.date_field ?? "data_inicio_origem"}. Último registro: {latestDate}.
-        {missingStatuses ? ` ${count(missingStatuses)} contrato(s) ficaram sem situação confirmada na vigência do D4 (revisão ou correspondência ambígua por CPF e data).` : ""}
-        {" "}Contratos é a produção registrada na data do evento. A posição de cotas do app aparece em um indicador separado.
-      </p>
+      <div className="mt-5 overflow-x-auto">
+        <h3 className="mb-2 font-semibold">Totais por serviço · jul/2026 em diante</h3>
+        <table className="w-full min-w-[640px] text-left text-sm">
+          <thead><tr className="text-xs text-[var(--crm-muted)]">{["Serviço", "Contratos", "Clientes", "Ativos hoje", "Cancelados / inativos", "Último registro"].map((label) => <th className="p-2" key={label}>{label}</th>)}</tr></thead>
+          <tbody>{services.map((service) => <tr className="border-t border-[var(--crm-border)]" key={service.product_id}>
+            <td className="p-2">{service.name}<span className="block text-xs text-[var(--crm-muted)]">{service.company}</span></td><td className="p-2 font-semibold">{count(service.contracts)}</td><td className="p-2">{count(service.clients)}</td><td className="p-2">{count(service.active_contracts)}</td><td className="p-2">{count(service.inactive_contracts)}</td><td className="p-2">{service.latest_contract_date ? new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeZone: "UTC" }).format(new Date(`${service.latest_contract_date}T12:00:00Z`)) : "—"}</td>
+          </tr>)}</tbody>
+        </table>
+      </div>
+      <p className="mt-3 text-xs leading-5 text-[var(--crm-muted)]">Fonte: {metric.source}. Período desde 01/07/2026. Último contrato registrado: {latestDate}.{missingStatuses ? ` ${count(missingStatuses)} linha(s) estão sem situação confirmada na vigência do D4.` : ""} A contagem de clientes é distinta por mês ou serviço; o mesmo cliente pode aparecer em mais de um serviço.</p>
     </Panel>
   );
 }
