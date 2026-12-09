@@ -6,7 +6,7 @@ import { scopedRows } from "@/services/crm-scope.client";
 import type { CrmOpportunityRow, LeadCentralRow } from "@/types/database";
 import { useRouter } from "next/navigation";
 
-import { loadCrmExecutiveDashboard } from "@/services/crm-executive.service";
+import { loadCrmExecutiveDashboard, loadCrmNotificationSummary } from "@/services/crm-executive.service";
 import { loadRegisteredContracts } from "@/services/crm-contracts.service";
 import type { CrmScopeContext } from "@/lib/crm/scope";
 import type {
@@ -23,6 +23,7 @@ import type {
   ExecutiveAmount,
   RegisteredContractsReport,
   ServopaExecutiveMetric,
+  CrmNotificationSummary,
 } from "@/types/crm-executive";
 
 const numberFormatter = new Intl.NumberFormat("pt-BR");
@@ -31,6 +32,7 @@ const currencyFormatter = new Intl.NumberFormat("pt-BR", {
   currency: "BRL",
   maximumFractionDigits: 0,
 });
+const SERVOPA_SALES_URL = "https://www.consorcioservopa.com.br/vendas/grupos";
 
 function amount(value: ExecutiveAmount) {
   return value === null ? "—" : currencyFormatter.format(value);
@@ -367,6 +369,48 @@ function Panel({
   );
 }
 
+function NotificationOperationsCard({ summary }: { summary: CrmNotificationSummary | null }) {
+  const pending = summary?.pendentes ?? {};
+  const pendingTotal = Object.values(pending).reduce((total, value) => total + (Number(value) || 0), 0);
+  const specialistWindow = summary
+    ? `${summary.configuracao.hora_inicio.slice(0, 5)}–${summary.configuracao.hora_fim.slice(0, 5)} BRT`
+    : "09:00–18:00 BRT";
+
+  return (
+    <section aria-label="Operação da Cazu e notificações" className="rounded-2xl border border-[var(--crm-border)] bg-[var(--crm-surface)] p-4 sm:p-5">
+      <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
+        <div>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--brand-accent-dark)]">Operação automática</p>
+          <h3 className="mt-1 text-base font-semibold text-[var(--brand-text)]">Cazu 24h · especialistas no horário comercial</h3>
+          <p className="mt-1 max-w-3xl text-xs leading-5 text-[var(--crm-muted)]">
+            A Cazu registra o lead a qualquer hora e continua falando no WhatsApp. O SLA do especialista começa no próximo período de {specialistWindow}; cada evento fica na fila do CRM sem duplicar o WhatsApp.
+          </p>
+        </div>
+        <div className="grid grid-cols-2 gap-2 text-center text-xs sm:min-w-[250px]">
+          <div className="rounded-xl bg-[var(--brand-bg)] px-3 py-2.5">
+            <span className="block text-[var(--crm-muted)]">Pendentes</span>
+            <strong className="mt-1 block text-lg text-[var(--brand-text)]">{pendingTotal}</strong>
+            <span className="block text-[10px] text-[var(--crm-muted)]">e-mail · push · in-app</span>
+          </div>
+          <div className="rounded-xl bg-[var(--brand-bg)] px-3 py-2.5">
+            <span className="block text-[var(--crm-muted)]">WhatsApp Cazu</span>
+            <strong className="mt-1 block text-lg text-[var(--brand-text)]">{summary?.whatsapp_delegado ?? "—"}</strong>
+            <span className="block text-[10px] text-[var(--crm-muted)]">delegado, sem duplicidade</span>
+          </div>
+        </div>
+      </div>
+      <div className="mt-4 flex flex-wrap gap-2 text-[11px] font-medium">
+        <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-emerald-800">Cazu: 24 horas</span>
+        <span className="rounded-full bg-blue-100 px-2.5 py-1 text-blue-800">SLA: {summary?.configuracao.minutos_sla_especialista ?? 30} min úteis</span>
+        <span className="rounded-full bg-amber-100 px-2.5 py-1 text-amber-800">E-mail e push dependem do dispatcher configurado</span>
+      </div>
+      {!summary ? (
+        <p className="mt-3 text-[11px] text-amber-800">A fila aparecerá aqui assim que a migração de notificações for publicada no Supabase.</p>
+      ) : null}
+    </section>
+  );
+}
+
 function monthLabel(month: string) {
   const date = new Date(`${month}-01T12:00:00`);
   return new Intl.DateTimeFormat("pt-BR", { month: "short" }).format(date).replace(".", "");
@@ -444,6 +488,15 @@ export function CrmExecutiveDashboard({ context }: { context: CrmScopeContext })
     return () => { current = false; };
   }, [recordScope]);
   const contractReport = contractReportState?.scope === recordScope ? contractReportState.result : null;
+  const [notificationState, setNotificationState] = useState<{ scope: string; result: Awaited<ReturnType<typeof loadCrmNotificationSummary>> } | null>(null);
+  useEffect(() => {
+    let current = true;
+    void loadCrmNotificationSummary(recordScope).then((result) => {
+      if (current) setNotificationState({ scope: recordScope, result });
+    });
+    return () => { current = false; };
+  }, [recordScope]);
+  const notificationSummary = notificationState?.scope === recordScope && notificationState.result.ok ? notificationState.result.data : null;
   const [records,setRecords] = useState<{scope:string;leads:LeadCentralRow[];ops:CrmOpportunityRow[]}|null>(null);
   useEffect(()=>{
     let current=true;
@@ -483,6 +536,11 @@ export function CrmExecutiveDashboard({ context }: { context: CrmScopeContext })
           <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--crm-muted)]">
             Leads, valores e conversões acompanhados por etapa, produto e filial.
           </p>
+          {context.general || context.scope === "cred" ? (
+            <p className="mt-2 max-w-3xl text-xs leading-5 text-[var(--crm-muted)]">
+              A Cazu registra a intenção e a qualificação; o especialista confere os dados e conclui a venda no sistema oficial da Servopa. Documentos são opcionais nesta etapa do Portal.
+            </p>
+          ) : null}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {context.general && data?.branches.length ? (
@@ -505,14 +563,26 @@ export function CrmExecutiveDashboard({ context }: { context: CrmScopeContext })
             </label>
           ) : null}
           {canOpenCredProposalTool && (!context.general || selectedBranch === "todas" || selectedBranch === "cred") ? (
-            <a
-              className="inline-flex min-h-10 items-center justify-center rounded-xl bg-[var(--brand-accent)] px-4 text-sm font-semibold text-[var(--brand-on-accent)] transition hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-accent)]"
-              href="https://credconsorcio360.grupocapuzzo.com.br/"
-              rel="noreferrer"
-              target="_blank"
-            >
-              Gerar proposta
-            </a>
+            <>
+              <a
+                className="inline-flex min-h-10 items-center justify-center rounded-xl bg-[var(--brand-accent)] px-4 text-sm font-semibold text-[var(--brand-on-accent)] transition hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-accent)]"
+                href="https://credconsorcio360.grupocapuzzo.com.br/"
+                rel="noreferrer"
+                target="_blank"
+              >
+                Gerar proposta
+              </a>
+              <a
+                aria-label="Abrir sistema de vendas do Consórcio Servopa"
+                className="inline-flex min-h-10 items-center justify-center rounded-xl border border-[var(--brand-accent)] px-4 text-sm font-semibold text-[var(--brand-accent-dark)] transition hover:bg-[var(--brand-bg)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-accent)]"
+                href={SERVOPA_SALES_URL}
+                rel="noreferrer"
+                target="_blank"
+                title="O especialista conclui o cadastro e a venda no ambiente oficial da Servopa"
+              >
+                Abrir vendas Servopa
+              </a>
+            </>
           ) : null}
         </div>
       </div>
@@ -575,6 +645,7 @@ export function CrmExecutiveDashboard({ context }: { context: CrmScopeContext })
           </section>
 
           <LeadHistory key={context.general ? selectedBranch : context.scope} scope={context.general && selectedBranch !== "todas" ? selectedBranch : context.scope} />
+          <NotificationOperationsCard summary={notificationSummary} />
           <section aria-label="Indicadores de leads recebidos" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
             <MetricCard
               label="Leads recebidos"
