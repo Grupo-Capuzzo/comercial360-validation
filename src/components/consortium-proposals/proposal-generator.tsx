@@ -23,6 +23,18 @@ async function responseData(response: Response) {
   }
   return data;
 }
+async function requestData(input: RequestInfo | URL, init?: RequestInit) {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 15000);
+  try {
+    return await responseData(await fetch(input, { ...init, signal: controller.signal }));
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") throw new Error("A consulta excedeu 15 segundos. Tente novamente.");
+    throw error;
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
 export function ProposalGenerator({ scope, opportunityId, canWrite }: { scope: string; opportunityId: string; canWrite: boolean }) {
   const endpoint = `/api/consorcio/propostas?scope=${encodeURIComponent(scope)}`;
   const [filters, setFilters] = useState<ProposalFilters>(initialFilters);
@@ -40,18 +52,18 @@ export function ProposalGenerator({ scope, opportunityId, canWrite }: { scope: s
   const requests = useRef(new Map<string, string>());
   const loadContext = async () => {
     setLoadingContext(true);
-    try { const data = await responseData(await fetch(endpoint, { cache: "no-store" })); setOpportunities(data.opportunities ?? []); setHistory(data.history ?? []); }
+    try { const data = await requestData(endpoint, { cache: "no-store" }); setOpportunities(data.opportunities ?? []); setHistory(data.history ?? []); }
     catch (e) { setError(e instanceof Error ? e.message : "Falha ao carregar oportunidades."); }
     finally { setLoadingContext(false); }
   };
-  useEffect(() => { let active = true; void fetch(endpoint, { cache: "no-store" }).then(responseData).then(data => { if (active) { setOpportunities(data.opportunities ?? []); setHistory(data.history ?? []); } }).catch(e => { if (active) setError(e.message); }).finally(() => { if (active) setLoadingContext(false); }); return () => { active = false; }; }, [endpoint]);
+  useEffect(() => { let active = true; void requestData(endpoint, { cache: "no-store" }).then(data => { if (active) { setOpportunities(data.opportunities ?? []); setHistory(data.history ?? []); } }).catch(e => { if (active) setError(e instanceof Error ? e.message : "Falha ao carregar oportunidades."); }).finally(() => { if (active) setLoadingContext(false); }); return () => { active = false; }; }, [endpoint]);
   function update<K extends keyof ProposalFilters>(key: K, value: ProposalFilters[K]) {
     setFilters(f => ({ ...f, [key]: value })); setRows([]); setSelected([]); setSearched(false); setMessage("");
   }
   async function search() {
     setBusy(true); setError(""); setMessage("");
     try {
-      const data = await responseData(await fetch(`${endpoint}&filters=${encodeURIComponent(JSON.stringify(filters))}`, { cache: "no-store" }));
+      const data = await requestData(`${endpoint}&filters=${encodeURIComponent(JSON.stringify(filters))}`, { cache: "no-store" });
       setRows(data.rows ?? []); setSnapshot(data.snapshot); setSelected([]); setSearched(true);
     } catch (e) { setError(e instanceof Error ? e.message : "Falha na consulta."); }
     finally { setBusy(false); }
@@ -65,7 +77,7 @@ export function ProposalGenerator({ scope, opportunityId, canWrite }: { scope: s
     try {
       const signature = JSON.stringify({ opportunity, selected: [...selected].sort(), filters });
       if (!requests.current.has(signature)) requests.current.set(signature, crypto.randomUUID());
-      const proposal = await responseData(await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ opportunity, ids: selected, filters, requestId: requests.current.get(signature) }) })) as SavedProposal;
+      const proposal = await requestData(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ opportunity, ids: selected, filters, requestId: requests.current.get(signature) }) }) as SavedProposal;
       await downloadProposalPdf(proposal);
       setMessage(`Proposta versão ${proposal.versao} salva na oportunidade. PDF gerado.`);
       await loadContext();
