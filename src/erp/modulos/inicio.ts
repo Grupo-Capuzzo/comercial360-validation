@@ -130,7 +130,7 @@ async function agenda_do_usuario(uid: number) {
 }
 
 async function treinamentos_visiveis(user: any, slugs: string[]) {
-  const linhas = await q("SELECT id, empresa_slug, categoria, titulo, descricao, link, arquivo_nome, arquivo_tamanho, criado_em, ativo FROM portal_treinamentos WHERE ativo = 1 ORDER BY criado_em DESC, id DESC");
+  const linhas = await q("SELECT id, empresa_slug, categoria, titulo, descricao, link, arquivo_nome, arquivo_tipo, arquivo_tamanho, criado_em, ativo FROM portal_treinamentos WHERE ativo = 1 ORDER BY criado_em DESC, id DESC");
   return [...catalogoTreinamentos(slugs, Boolean(user.admin)), ...linhas.filter((t) => t.empresa_slug !== "grao" && (!t.empresa_slug || user.admin || slugs.includes(t.empresa_slug)))];
 }
 
@@ -187,7 +187,12 @@ export function registrar() {
     return (await empresas_visiveis(user)).filter((e) => e.slug !== "grao" && (e.status !== "inativo" || user.admin));
   }
   function enfeitar(t: any) {
-    return { ...t, etapa: etapa_de(t.categoria), formato: formato_de(t), data: data_br(t.criado_em), tam: t.arquivo_tamanho ? tamanho(t.arquivo_tamanho) : "" };
+    const htmlPop = t.categoria === "pop" && /\.html?$/i.test(t.arquivo_nome ?? "") && /^text\/html(?:;|$)/i.test(t.arquivo_tipo ?? "");
+    return {
+      ...t, etapa: etapa_de(t.categoria), formato: formato_de(t), data: data_br(t.criado_em),
+      tam: t.arquivo_tamanho ? tamanho(t.arquivo_tamanho) : "",
+      portal_visualizacao: htmlPop ? url_for("portal_treinamento_visualizar", { tid: t.id }) : "",
+    };
   }
 
   async function manual_autorizado(id: string) {
@@ -214,6 +219,47 @@ export function registrar() {
     resposta.headers.set("Cache-Control", "private, no-store");
     resposta.headers.set("X-Content-Type-Options", "nosniff");
     resposta.headers.set("Referrer-Policy", "no-referrer");
+    return resposta;
+  });
+
+  async function treinamento_html_autorizado(tid: number) {
+    const user = g().portal_user;
+    if (!user) abort(403);
+    const treinamento = await q1("SELECT * FROM portal_treinamentos WHERE id = ? AND ativo = 1", [tid]);
+    if (!treinamento || treinamento.empresa_slug === "grao") abort(404);
+    if (treinamento.categoria !== "pop" || !/\.html?$/i.test(treinamento.arquivo_nome ?? "") || !/^text\/html(?:;|$)/i.test(treinamento.arquivo_tipo ?? "")) abort(404);
+    if (treinamento.empresa_slug && !user.admin && !(await empresas_do_operador(user)).some((e) => e.slug === treinamento.empresa_slug)) abort(403);
+    if (!treinamento.arquivo_caminho) abort(404);
+    return { treinamento, user };
+  }
+
+  get("portal_treinamento_visualizar", "/treinamentos/<int:tid>/visualizar", async (tid: number) => {
+    const { treinamento, user } = await treinamento_html_autorizado(tid);
+    const empresas = await empresas_do_operador(user);
+    const empresa = empresas.find((e) => e.slug === treinamento.empresa_slug);
+    const backUrl = treinamento.empresa_slug
+      ? url_for("portal_treinamentos_empresa", { slug: treinamento.empresa_slug, etapa: "pop" })
+      : url_for("portal_treinamentos");
+    return render_template("portal/treinamento_html.html", {
+      t: empresa?.tema_full ?? TEMA_GRUPO,
+      treinamento,
+      empresa_nome: empresa?.nome ?? "Grupo Capuzzo",
+      back_url: backUrl,
+      content_url: url_for("portal_treinamento_conteudo", { tid }),
+      share_url: request().url,
+    });
+  });
+
+  get("portal_treinamento_conteudo", "/treinamentos/<int:tid>/conteudo", async (tid: number) => {
+    const { treinamento } = await treinamento_html_autorizado(tid);
+    const dados = await lerArquivo(treinamento.arquivo_caminho);
+    if (!dados) abort(404);
+    const resposta = sendFile(dados, { download_name: treinamento.arquivo_nome, mimetype: "text/html; charset=utf-8", as_attachment: false });
+    resposta.headers.set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; media-src data:; object-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'; sandbox allow-scripts allow-popups");
+    resposta.headers.set("Cache-Control", "private, no-store");
+    resposta.headers.set("X-Content-Type-Options", "nosniff");
+    resposta.headers.set("Referrer-Policy", "no-referrer");
+    resposta.headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
     return resposta;
   });
 
