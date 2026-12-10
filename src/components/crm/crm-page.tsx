@@ -410,12 +410,12 @@ export function CrmPage() {
   async function handleMoveOpportunity(
     opportunity: CrmOpportunityRow,
     newStageCode: string,
-  ) {
+  ): Promise<string | null> {
     if (
       movingOpportunityId ||
       newStageCode === opportunity.etapa_codigo
     ) {
-      return;
+      return null;
     }
 
     const newStage = pipeline.find(
@@ -424,28 +424,26 @@ export function CrmPage() {
     );
 
     if (!newStage) {
-      setError(
-        "Etapa de destino não encontrada.",
-      );
-      return;
+      const errorMessage = "Etapa de destino não encontrada.";
+      setError(errorMessage);
+      return errorMessage;
     }
 
     let lossReason: string | undefined;
 
     if (newStage.tipo === "perdida") {
       const reason = window.prompt(
-        `Informe o motivo da perda de "${opportunity.titulo}{opportunity.classificacao === "pendente" && <span className="ml-2 text-xs text-amber-700">Pendente de classificação</span>}":`,
+        `Informe o motivo da perda de "${opportunity.titulo}":`,
       );
 
       if (reason === null) {
-        return;
+        return null;
       }
 
       if (!reason.trim()) {
-        setError(
-          "O motivo da perda é obrigatório.",
-        );
-        return;
+        const errorMessage = "O motivo da perda é obrigatório.";
+        setError(errorMessage);
+        return errorMessage;
       }
 
       lossReason = reason.trim();
@@ -499,12 +497,9 @@ export function CrmPage() {
           previousOpportunities,
         );
 
-        setError(
-          result.error ||
-            "Não foi possível movimentar a oportunidade.",
-        );
-
-        return;
+        const errorMessage = result.error || "Não foi possível movimentar a oportunidade.";
+        setError(errorMessage);
+        return errorMessage;
       }
 
       setMessage(
@@ -512,16 +507,17 @@ export function CrmPage() {
       );
 
       await refresh();
+      return null;
     } catch (err) {
       setOpportunities(
         previousOpportunities,
       );
 
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Erro inesperado ao movimentar a oportunidade.",
-      );
+      const errorMessage = err instanceof Error
+        ? err.message
+        : "Erro inesperado ao movimentar a oportunidade.";
+      setError(errorMessage);
+      return errorMessage;
     } finally {
       setMovingOpportunityId(null);
     }
@@ -530,7 +526,7 @@ export function CrmPage() {
   async function handleUpdateOpportunity(
     opportunity: CrmOpportunityRow,
     form: FormData,
-  ) {
+  ): Promise<string | null> {
     setSavingOpportunityId(
       opportunity.oportunidade_id,
     );
@@ -569,12 +565,9 @@ export function CrmPage() {
         });
 
       if (!result.ok) {
-        setError(
-          result.error ||
-            "Não foi possível atualizar a oportunidade.",
-        );
-
-        return;
+        const errorMessage = result.error || "Não foi possível atualizar a oportunidade.";
+        setError(errorMessage);
+        return errorMessage;
       }
 
       setMessage(
@@ -582,12 +575,13 @@ export function CrmPage() {
       );
 
       await refresh();
+      return null;
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Erro inesperado ao atualizar a oportunidade.",
-      );
+      const errorMessage = err instanceof Error
+        ? err.message
+        : "Erro inesperado ao atualizar a oportunidade.";
+      setError(errorMessage);
+      return errorMessage;
     } finally {
       setSavingOpportunityId(null);
     }
@@ -596,7 +590,7 @@ export function CrmPage() {
   async function handleCreateTask(
     opportunity: CrmOpportunityRow,
     event: FormEvent<HTMLFormElement>,
-  ) {
+  ): Promise<string | null> {
     event.preventDefault();
 
     const formElement =
@@ -610,10 +604,9 @@ export function CrmPage() {
     ).trim();
 
     if (!title) {
-      setError(
-        "O título da tarefa é obrigatório.",
-      );
-      return;
+      const errorMessage = "O título da tarefa é obrigatório.";
+      setError(errorMessage);
+      return errorMessage;
     }
 
     setCreatingTaskOpportunityId(
@@ -660,12 +653,9 @@ export function CrmPage() {
         });
 
       if (!result.ok) {
-        setError(
-          result.error ||
-            "Não foi possível criar a tarefa.",
-        );
-
-        return;
+        const errorMessage = result.error || "Não foi possível criar a tarefa.";
+        setError(errorMessage);
+        return errorMessage;
       }
 
       formElement.reset();
@@ -675,12 +665,13 @@ export function CrmPage() {
       );
 
       await refresh();
+      return null;
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Erro inesperado ao criar a tarefa.",
-      );
+      const errorMessage = err instanceof Error
+        ? err.message
+        : "Erro inesperado ao criar a tarefa.";
+      setError(errorMessage);
+      return errorMessage;
     } finally {
       setCreatingTaskOpportunityId(
         null,
@@ -1112,6 +1103,8 @@ export function CrmPage() {
                                 opportunity={opportunity}
                                 pipeline={pipeline}
                                 saving={savingOpportunityId === opportunity.oportunidade_id}
+                                expanded
+                                onToggleExpanded={() => setExpandedOpportunityId(null)}
                               />
                             </div>
                           </td>
@@ -1226,6 +1219,8 @@ export function CrmPage() {
                               onUpdate={
                                 handleUpdateOpportunity
                               }
+                              expanded={expandedOpportunityId === opportunity.oportunidade_id}
+                              onToggleExpanded={() => setExpandedOpportunityId(expandedOpportunityId === opportunity.oportunidade_id ? null : opportunity.oportunidade_id)}
                               opportunity={
                                 opportunity
                               }
@@ -1482,7 +1477,7 @@ function FollowUpQueueItem({
   onCreateTask: (
     opportunity: CrmOpportunityRow,
     event: FormEvent<HTMLFormElement>,
-  ) => Promise<void>;
+  ) => Promise<string | null>;
 }) {
   const displayName = opportunity.nome_cliente || opportunity.nome_prospect || "Prospect sem nome";
   const plannedAt = opportunity.proxima_acao_em ? Date.parse(opportunity.proxima_acao_em) : Number.NaN;
@@ -1492,6 +1487,9 @@ function FollowUpQueueItem({
     : overdue
       ? "Ação vencida; tarefa não registrada"
       : "Ação prevista; tarefa não registrada";
+  const followUpDefault = Number.isFinite(plannedAt) && plannedAt >= now + 60_000
+    ? toDateTimeLocal(opportunity.proxima_acao_em)
+    : toDateTimeLocal(new Date(now + 60 * 60 * 1000).toISOString());
 
   return (
     <article className="rounded-xl border border-amber-200 bg-white p-4 shadow-sm">
@@ -1536,13 +1534,14 @@ function FollowUpQueueItem({
             Data e hora combinadas
             <input
               className="input mt-1"
-              defaultValue={toDateTimeLocal(opportunity.proxima_acao_em)}
+              defaultValue={followUpDefault}
               min={toDateTimeLocal(new Date(now).toISOString())}
               name="prazo_em"
               required
               type="datetime-local"
             />
           </label>
+          {overdue ? <p className="text-[11px] text-rose-700 sm:col-span-3">O prazo anterior venceu. Selecione uma nova data e hora para concluir o agendamento.</p> : null}
           <button
             className="h-11 rounded-lg bg-[var(--navy)] px-4 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
             disabled={disabled}
@@ -1568,6 +1567,8 @@ function OpportunityCard({
   canDelete,
   deleting,
   disabled,
+  expanded = false,
+  onToggleExpanded,
   onMove,
   onUpdate,
   onCreateTask,
@@ -1582,384 +1583,204 @@ function OpportunityCard({
   canDelete: boolean;
   deleting: boolean;
   disabled: boolean;
-  onMove: (
-    opportunity: CrmOpportunityRow,
-    stageCode: string,
-  ) => Promise<void>;
-  onUpdate: (
-    opportunity: CrmOpportunityRow,
-    form: FormData,
-  ) => Promise<void>;
-  onCreateTask: (
-    opportunity: CrmOpportunityRow,
-    event: FormEvent<HTMLFormElement>,
-  ) => Promise<void>;
+  expanded?: boolean;
+  onToggleExpanded?: () => void;
+  onMove: (opportunity: CrmOpportunityRow, stageCode: string) => Promise<string | null>;
+  onUpdate: (opportunity: CrmOpportunityRow, form: FormData) => Promise<string | null>;
+  onCreateTask: (opportunity: CrmOpportunityRow, event: FormEvent<HTMLFormElement>) => Promise<string | null>;
   onDelete: (opportunity: CrmOpportunityRow) => Promise<void>;
 }) {
   const proposalScope = useCrmScope();
-  const [editing, setEditing] =
-    useState(false);
+  const [editing, setEditing] = useState(false);
+  const [taskForm, setTaskForm] = useState(false);
+  const [cardFeedback, setCardFeedback] = useState<{ type: "success" | "error"; text: string } | null>(null);
+  const displayName = opportunity.nome_cliente || opportunity.nome_prospect || "Prospect sem nome";
+  const actionTimestamp = opportunity.proxima_acao_em ? Date.parse(opportunity.proxima_acao_em) : Number.NaN;
+  const isActionOverdue = Number.isFinite(actionTimestamp) && actionTimestamp < Date.now();
+  const hasDetailsOpen = expanded || editing || taskForm;
 
-  const [taskForm, setTaskForm] =
-    useState(false);
-
-  const displayName =
-    opportunity.nome_cliente ||
-    opportunity.nome_prospect ||
-    "Prospect sem nome";
+  function toggleDetails() {
+    setEditing(false);
+    setTaskForm(false);
+    if (onToggleExpanded) {
+      onToggleExpanded();
+    } else {
+      setCardFeedback(null);
+    }
+  }
 
   return (
-    <article className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-      <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--gold-dark)]">
-        {opportunity.produto_nome ||
-          "Produto não informado"}
-      </p>
-
-      <h3 className="mt-2 text-sm font-semibold leading-5 text-slate-800">
-        {opportunity.titulo}
-      </h3>
-
-      <p className="mt-1 text-xs text-slate-500">
-        {displayName}
-      </p>
-      <a className="mt-2 inline-block text-xs font-semibold underline" href={`/crm/${opportunity.oportunidade_id}/formalizacao`}>Proposta, cadastro contratual e output</a>
-      {opportunity.produto_codigo === "CONSORCIO" ? (
-        <a className="mt-2 block text-xs font-semibold text-[var(--gold-dark)] underline" href={`/consorcio/propostas?scope=${encodeURIComponent(proposalScope)}&oportunidade=${opportunity.oportunidade_id}`}>Gerar proposta de consórcio no Portal</a>
-      ) : null}
-
-      <div className="mt-4 flex items-center justify-between gap-3">
-        <span className="text-sm font-semibold text-[var(--navy)]">
-          {formatCurrency(
-            opportunity.valor_potencial,
-          )}
+    <article className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm sm:p-3.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="truncate text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--gold-dark)]">
+          {opportunity.produto_nome || "Produto não informado"}
         </span>
-
-        <span className="rounded-full bg-slate-100 px-2 py-1 text-[10px] font-semibold text-slate-600">
-          {opportunity.probabilidade ??
-            0}
-          %
-        </span>
+        {opportunity.classificacao === "pendente" ? (
+          <span className="shrink-0 rounded-full bg-amber-100 px-2 py-1 text-[9px] font-semibold text-amber-900">Pendente de classificação</span>
+        ) : (
+          <span className="shrink-0 rounded-full bg-slate-100 px-2 py-1 text-[10px] font-semibold text-slate-600">{opportunity.probabilidade ?? 0}%</span>
+        )}
       </div>
 
-      <div className="mt-4 border-t border-slate-100 pt-3">
-        <p className="text-[10px] uppercase tracking-wide text-slate-400">
-          Etapa do funil
-        </p>
+      <h3 className="mt-2 line-clamp-2 text-sm font-semibold leading-5 text-slate-800">{opportunity.titulo}</h3>
+      <p className="mt-0.5 truncate text-xs text-slate-500">{displayName}</p>
 
-        <select
-          className="mt-2 h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-700 outline-none disabled:opacity-50"
-          disabled={disabled || !canWrite}
-          onChange={(event) =>
-            void onMove(
-              opportunity,
-              event.target.value,
-            )
-          }
-          value={
-            opportunity.etapa_codigo
-          }
-        >
-          {pipeline.map(
-            (stage) => (
-              <option
-                key={
-                  stage.etapa_id
-                }
-                value={
-                  stage.codigo
-                }
-              >
-                {stage.nome}
-              </option>
-            ),
-          )}
-        </select>
+      <div className="mt-2 flex items-center justify-between gap-2">
+        <span className="text-sm font-bold text-[var(--navy)]">{formatCurrency(opportunity.valor_potencial)}</span>
+        {opportunity.responsavel_nome ? <span className="max-w-[55%] truncate text-[10px] text-slate-500">{opportunity.responsavel_nome}</span> : null}
+      </div>
 
-        {moving ? (
-          <p className="mt-2 text-[10px] font-semibold text-[var(--gold-dark)]">
-            Movendo oportunidade...
-          </p>
+      <label className="sr-only" htmlFor={"card-stage-" + opportunity.oportunidade_id}>Etapa de {opportunity.titulo}</label>
+      <select
+        className="mt-3 h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-700 outline-none focus:border-[var(--gold)] disabled:opacity-50"
+        disabled={disabled || !canWrite}
+        id={"card-stage-" + opportunity.oportunidade_id}
+        onChange={async (event) => {
+          const result = await onMove(opportunity, event.target.value);
+          if (result) setCardFeedback({ type: "error", text: result });
+          else setCardFeedback(null);
+        }}
+        value={opportunity.etapa_codigo}
+      >
+        {pipeline.map((stage) => <option key={stage.etapa_id} value={stage.codigo}>{stage.nome}</option>)}
+      </select>
+
+      {opportunity.proxima_acao ? (
+        <div className="mt-2 flex items-start gap-2 rounded-lg bg-slate-50 px-2.5 py-2">
+          <span className={"mt-1 h-2 w-2 shrink-0 rounded-full " + (isActionOverdue ? "bg-rose-500" : "bg-emerald-500")} />
+          <p className="min-w-0 flex-1 line-clamp-2 text-[11px] leading-4 text-slate-600">{opportunity.proxima_acao}</p>
+          {opportunity.proxima_acao_em ? (
+            <span className={"shrink-0 text-[10px] font-medium " + (isActionOverdue ? "text-rose-700" : "text-slate-500")}>{formatDate(opportunity.proxima_acao_em)}</span>
+          ) : null}
+        </div>
+      ) : (
+        <p className="mt-2 rounded-lg bg-amber-50 px-2.5 py-2 text-[11px] font-medium text-amber-800">Definir próximo contato</p>
+      )}
+
+      {moving ? <p role="status" className="mt-2 text-[10px] font-semibold text-[var(--gold-dark)]">Atualizando etapa...</p> : null}
+
+      <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2.5">
+        <button aria-expanded={hasDetailsOpen} className="rounded-lg border border-slate-200 px-2.5 py-2 text-[11px] font-semibold text-slate-600 hover:bg-slate-50" onClick={toggleDetails} type="button">
+          {hasDetailsOpen ? "Recolher" : "Detalhes"}
+        </button>
+        {canWrite ? (
+          <>
+            <button className="rounded-lg border border-slate-200 px-2.5 py-2 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50" disabled={disabled} onClick={() => {
+              setCardFeedback(null);
+              if (!expanded && onToggleExpanded) onToggleExpanded();
+              setEditing((value) => !value);
+              setTaskForm(false);
+            }} type="button">{editing ? "Fechar edição" : "Editar"}</button>
+            <button className="rounded-lg bg-[var(--gold)] px-2.5 py-2 text-[11px] font-bold text-[var(--navy)] disabled:opacity-50" disabled={disabled} onClick={() => {
+              setCardFeedback(null);
+              if (!expanded && onToggleExpanded) onToggleExpanded();
+              setTaskForm((value) => !value);
+              setEditing(false);
+            }} type="button">{taskForm ? "Fechar tarefa" : "+ Tarefa"}</button>
+          </>
+        ) : null}
+        {canDelete && hasDetailsOpen ? (
+          <button className="rounded-lg border border-rose-200 px-2.5 py-2 text-[11px] font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50" disabled={deleting || disabled} onClick={() => void onDelete(opportunity)} type="button">
+            {deleting ? "Excluindo..." : "Excluir"}
+          </button>
         ) : null}
       </div>
 
-      <div className="mt-4 border-t border-slate-100 pt-3">
-        <p className="text-[10px] uppercase tracking-wide text-slate-400">
-          Responsável
+      {cardFeedback ? (
+        <p aria-live="polite" className={cardFeedback.type === "error" ? "mt-2 rounded-lg bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700" : "mt-2 rounded-lg bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800"} role={cardFeedback.type === "error" ? "alert" : "status"}>
+          {cardFeedback.text}
         </p>
+      ) : null}
 
-        <p className="mt-1 text-xs font-medium text-slate-600">
-          {opportunity.responsavel_nome ||
-            "Usuário autenticado"}
-        </p>
-      </div>
+      {expanded ? (
+        <div className="mt-3 space-y-3 border-t border-slate-100 pt-3">
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px]">
+            <a className="font-semibold text-[var(--navy)] underline" href={"/crm/" + opportunity.oportunidade_id + "/formalizacao"}>Proposta e cadastro</a>
+            {opportunity.produto_codigo === "CONSORCIO" ? (
+              <a className="font-semibold text-[var(--gold-dark)] underline" href={"/consorcio/propostas?scope=" + encodeURIComponent(proposalScope) + "&oportunidade=" + opportunity.oportunidade_id}>Gerar proposta</a>
+            ) : null}
+          </div>
 
-      {opportunity.proxima_acao ? (
-        <div className="mt-3">
-          <p className="text-[10px] uppercase tracking-wide text-slate-400">
-            Próxima ação
-          </p>
+          <div className="grid gap-2 rounded-lg bg-slate-50 p-3 text-xs sm:grid-cols-2">
+            <p><span className="font-semibold text-slate-500">Responsável: </span>{opportunity.responsavel_nome || "Usuário autenticado"}</p>
+            <p><span className="font-semibold text-slate-500">Fechamento previsto: </span>{opportunity.previsao_fechamento ? formatDate(opportunity.previsao_fechamento) : "Não definido"}</p>
+            {opportunity.proxima_acao ? (
+              <p className="sm:col-span-2">
+                <span className="font-semibold text-slate-500">Próxima ação: </span>
+                {opportunity.proxima_acao}
+                {opportunity.proxima_acao_em ? " · " + formatDateTime(opportunity.proxima_acao_em) : ""}
+              </p>
+            ) : null}
+          </div>
 
-          <p className="mt-1 text-xs leading-5 text-slate-600">
-            {
-              opportunity.proxima_acao
-            }
-          </p>
+          {opportunity.motivo_perda ? <div className="rounded-lg bg-rose-50 p-2.5"><p className="text-[10px] font-semibold uppercase tracking-wide text-rose-500">Motivo da perda</p><p className="mt-1 text-xs text-rose-700">{opportunity.motivo_perda}</p></div> : null}
+          {opportunity.classificacao === "pendente" ? <p className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-[11px] leading-4 text-amber-900">Este registro aguarda classificação da empresa. A edição fica bloqueada até essa validação.</p> : null}
 
-          {opportunity.proxima_acao_em ? (
-            <p className="mt-1 text-[10px] text-slate-400">
-              {formatDateTime(
-                opportunity.proxima_acao_em,
-              )}
-            </p>
+          {editing && canWrite ? (
+            <form className="space-y-3 rounded-xl bg-slate-50 p-3" onSubmit={async (event) => {
+              event.preventDefault();
+              setCardFeedback(null);
+              const form = event.currentTarget;
+              const result = await onUpdate(opportunity, new FormData(form));
+              if (result) setCardFeedback({ type: "error", text: result });
+              else {
+                setCardFeedback({ type: "success", text: "Operação salva." });
+                setEditing(false);
+              }
+            }}>
+              <CardField label="Próxima ação">
+                <textarea className="w-full min-h-[72px] rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-700 outline-none focus:border-[var(--gold)]" defaultValue={opportunity.proxima_acao ?? ""} name="proxima_acao" placeholder="Ex.: ligar para apresentar proposta" />
+              </CardField>
+              <CardField label="Data/hora da próxima ação">
+                <input className="w-full h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700 outline-none focus:border-[var(--gold)]" defaultValue={toDateTimeLocal(opportunity.proxima_acao_em)} name="proxima_acao_em" type="datetime-local" />
+              </CardField>
+              <CardField label="Previsão de fechamento">
+                <input className="w-full h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700 outline-none focus:border-[var(--gold)]" defaultValue={opportunity.previsao_fechamento ?? ""} name="previsao_fechamento" type="date" />
+              </CardField>
+              <button className="w-full rounded-lg bg-[var(--navy)] px-3 py-2.5 text-xs font-semibold text-white disabled:opacity-50" disabled={saving || disabled} type="submit">{saving ? "Salvando..." : "Salvar operação"}</button>
+            </form>
+          ) : null}
+
+          {taskForm && canWrite ? (
+            <form className="space-y-3 rounded-xl border border-amber-100 bg-amber-50/60 p-3" onSubmit={async (event) => {
+              setCardFeedback(null);
+              const result = await onCreateTask(opportunity, event);
+              if (result) setCardFeedback({ type: "error", text: result });
+              else {
+                setCardFeedback({ type: "success", text: "Tarefa criada e vinculada." });
+                setTaskForm(false);
+              }
+            }}>
+              <CardField label="Título da tarefa">
+                <input className="w-full h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700 outline-none focus:border-[var(--gold)]" name="titulo" placeholder="Ex.: Fazer follow-up" required />
+              </CardField>
+              <CardField label="Descrição">
+                <textarea className="w-full min-h-[64px] rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-700 outline-none focus:border-[var(--gold)]" name="descricao" />
+              </CardField>
+              <div className="grid grid-cols-2 gap-2">
+                <CardField label="Tipo">
+                  <select className="w-full h-9 rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-700 outline-none focus:border-[var(--gold)]" defaultValue="follow_up" name="tipo">
+                    <option value="follow_up">Follow-up</option><option value="ligacao">Ligação</option><option value="reuniao">Reunião</option><option value="proposta">Proposta</option><option value="outro">Outro</option>
+                  </select>
+                </CardField>
+                <CardField label="Prioridade">
+                  <select className="w-full h-9 rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-700 outline-none focus:border-[var(--gold)]" defaultValue="normal" name="prioridade">
+                    <option value="baixa">Baixa</option><option value="normal">Normal</option><option value="alta">Alta</option><option value="urgente">Urgente</option>
+                  </select>
+                </CardField>
+              </div>
+              <CardField label="Prazo">
+                <input className="w-full h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700 outline-none focus:border-[var(--gold)]" name="prazo_em" type="datetime-local" />
+              </CardField>
+              <p className="text-[10px] leading-4 text-slate-500">Responsável padrão: responsável da oportunidade; se não houver, o usuário autenticado no portal.</p>
+              <button className="w-full rounded-lg bg-[var(--gold)] px-3 py-2.5 text-xs font-bold text-[var(--navy)] disabled:opacity-50" disabled={creatingTask || disabled} type="submit">{creatingTask ? "Criando..." : "Criar tarefa"}</button>
+            </form>
           ) : null}
         </div>
       ) : null}
-
-      {opportunity.previsao_fechamento ? (
-        <p className="mt-3 text-[10px] text-slate-400">
-          Fechamento previsto:{" "}
-          {formatDate(
-            opportunity.previsao_fechamento,
-          )}
-        </p>
-      ) : null}
-
-      {opportunity.motivo_perda ? (
-        <div className="mt-3 rounded-lg bg-rose-50 p-2.5">
-          <p className="text-[10px] font-semibold uppercase tracking-wide text-rose-500">
-            Motivo da perda
-          </p>
-
-          <p className="mt-1 text-xs text-rose-700">
-            {
-              opportunity.motivo_perda
-            }
-          </p>
-        </div>
-      ) : null}
-
-      <div className="mt-4 flex flex-wrap gap-2 [&>button]:min-w-0 [&>button]:max-w-full [&>button]:whitespace-normal [&>button]:break-words border-t border-slate-100 pt-3">
-        {canWrite ? <button
-          className="rounded-lg border border-slate-200 px-2 py-2 text-[11px] font-semibold text-slate-600 hover:bg-slate-50"
-          onClick={() =>
-            setEditing(
-              (value) => !value,
-            )
-          }
-          type="button"
-        >
-          {editing
-            ? "Fechar edição"
-            : "Editar operação"}
-        </button> : null}
-
-        {canWrite ? <button
-          className="rounded-lg bg-[var(--gold)] px-2 py-2 text-[11px] font-bold text-[var(--navy)]"
-          onClick={() =>
-            setTaskForm(
-              (value) => !value,
-            )
-          }
-          type="button"
-        >
-          {taskForm
-            ? "Fechar tarefa"
-            : "+ Tarefa"}
-        </button> : null}
-        {canDelete ? (
-          <button
-            className="rounded-lg border border-rose-200 px-2 py-2 text-[11px] font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
-            disabled={deleting || disabled}
-            onClick={() => void onDelete(opportunity)}
-            type="button"
-          >
-            {deleting ? "Excluindo..." : "Excluir oportunidade"}
-          </button>
-        ) : null}
-      </div>
-
-      {editing && canWrite ? (
-        <form
-          className="mt-3 space-y-3 rounded-xl bg-slate-50 p-3"
-          onSubmit={(event) => {
-            event.preventDefault();
-
-            void onUpdate(
-              opportunity,
-              new FormData(
-                event.currentTarget,
-              ),
-            );
-          }}
-        >
-          <CardField label="Próxima ação">
-            <textarea
-              className="card-input min-h-[72px] resize-y py-2"
-              defaultValue={
-                opportunity.proxima_acao ??
-                ""
-              }
-              name="proxima_acao"
-              placeholder="Ex.: ligar para apresentar proposta"
-            />
-          </CardField>
-
-          <CardField label="Data/hora da próxima ação">
-            <input
-              className="card-input"
-              defaultValue={toDateTimeLocal(
-                opportunity.proxima_acao_em,
-              )}
-              name="proxima_acao_em"
-              type="datetime-local"
-            />
-          </CardField>
-
-          <CardField label="Previsão de fechamento">
-            <input
-              className="card-input"
-              defaultValue={
-                opportunity.previsao_fechamento ??
-                ""
-              }
-              name="previsao_fechamento"
-              type="date"
-            />
-          </CardField>
-
-          <button
-            className="w-full rounded-lg bg-[var(--navy)] px-3 py-2.5 text-xs font-semibold text-white disabled:opacity-50"
-            disabled={saving}
-            type="submit"
-          >
-            {saving
-              ? "Salvando..."
-              : "Salvar operação"}
-          </button>
-        </form>
-      ) : null}
-
-      {taskForm && canWrite ? (
-        <form
-          className="mt-3 space-y-3 rounded-xl border border-amber-100 bg-amber-50/60 p-3"
-          onSubmit={(event) =>
-            void onCreateTask(
-              opportunity,
-              event,
-            )
-          }
-        >
-          <CardField label="Título da tarefa">
-            <input
-              className="card-input"
-              name="titulo"
-              placeholder="Ex.: Fazer follow-up"
-              required
-            />
-          </CardField>
-
-          <CardField label="Descrição">
-            <textarea
-              className="card-input min-h-[64px] resize-y py-2"
-              name="descricao"
-            />
-          </CardField>
-
-          <div className="grid grid-cols-2 gap-2">
-            <CardField label="Tipo">
-              <select
-                className="card-input"
-                defaultValue="follow_up"
-                name="tipo"
-              >
-                <option value="follow_up">
-                  Follow-up
-                </option>
-                <option value="ligacao">
-                  Ligação
-                </option>
-                <option value="reuniao">
-                  Reunião
-                </option>
-                <option value="proposta">
-                  Proposta
-                </option>
-                <option value="outro">
-                  Outro
-                </option>
-              </select>
-            </CardField>
-
-            <CardField label="Prioridade">
-              <select
-                className="card-input"
-                defaultValue="normal"
-                name="prioridade"
-              >
-                <option value="baixa">
-                  Baixa
-                </option>
-                <option value="normal">
-                  Normal
-                </option>
-                <option value="alta">
-                  Alta
-                </option>
-                <option value="urgente">
-                  Urgente
-                </option>
-              </select>
-            </CardField>
-          </div>
-
-          <CardField label="Prazo">
-            <input
-              className="card-input"
-              name="prazo_em"
-              type="datetime-local"
-            />
-          </CardField>
-
-          <p className="text-[10px] leading-4 text-slate-500">
-            Responsável padrão: responsável
-            da oportunidade; se não houver, o usuário autenticado no portal.
-          </p>
-
-          <button
-            className="w-full rounded-lg bg-[var(--gold)] px-3 py-2.5 text-xs font-bold text-[var(--navy)] disabled:opacity-50"
-            disabled={creatingTask}
-            type="submit"
-          >
-            {creatingTask
-              ? "Criando..."
-              : "Criar tarefa"}
-          </button>
-        </form>
-      ) : null}
-
-      <style jsx>{`
-        .card-input {
-          width: 100%;
-          min-height: 36px;
-          border: 1px solid
-            rgb(226 232 240);
-          border-radius: 0.5rem;
-          background: white;
-          padding-left: 0.6rem;
-          padding-right: 0.6rem;
-          font-size: 0.75rem;
-          color: rgb(71 85 105);
-          outline: none;
-        }
-
-        .card-input:focus {
-          border-color: var(--gold);
-        }
-      `}</style>
     </article>
   );
 }
-
 function CardField({
   label,
   children,
