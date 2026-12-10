@@ -2,6 +2,7 @@
 import { useCrmPermissions, useCrmScope } from "@/components/crm/scope-context";
 
 import {
+  Fragment,
   FormEvent,
   useCallback,
   useEffect,
@@ -145,6 +146,8 @@ export function CrmPage() {
   const [query, setQuery] = useState("");
   const [product, setProduct] = useState("todos");
   const [responsible, setResponsible] = useState("todos");
+  const [pipelineView, setPipelineView] = useState<"quadro" | "lista">("quadro");
+  const [expandedOpportunityId, setExpandedOpportunityId] = useState<string | null>(null);
   const [taskFilter, setTaskFilter] = useState<TaskQueueFilter>("pendentes");
   const [taskQuery, setTaskQuery] = useState("");
   const [taskResponsible, setTaskResponsible] = useState("todos");
@@ -866,7 +869,7 @@ export function CrmPage() {
       </section>
 
       <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div className="grid gap-3 md:grid-cols-3">
+        <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_220px_240px_auto]">
           <input
             className="input"
             onChange={(event) =>
@@ -928,6 +931,25 @@ export function CrmPage() {
               ),
             )}
           </select>
+
+          <div className="flex h-11 items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1" role="group" aria-label="Modo de visualização das oportunidades">
+            <button
+              aria-pressed={pipelineView === "quadro"}
+              className={`h-full flex-1 rounded-lg px-3 text-xs font-semibold transition ${pipelineView === "quadro" ? "bg-white text-[var(--navy)] shadow-sm" : "text-slate-500 hover:text-slate-800"}`}
+              onClick={() => setPipelineView("quadro")}
+              type="button"
+            >
+              Quadro
+            </button>
+            <button
+              aria-pressed={pipelineView === "lista"}
+              className={`h-full flex-1 rounded-lg px-3 text-xs font-semibold transition ${pipelineView === "lista" ? "bg-white text-[var(--navy)] shadow-sm" : "text-slate-500 hover:text-slate-800"}`}
+              onClick={() => setPipelineView("lista")}
+              type="button"
+            >
+              Lista
+            </button>
+          </div>
         </div>
       </section>
 
@@ -986,9 +1008,126 @@ export function CrmPage() {
         <section className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
           Carregando CRM...
         </section>
+      ) : pipelineView === "lista" ? (
+        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-3 sm:px-5">
+            <div>
+              <h2 className="text-sm font-semibold text-[var(--navy)]">Oportunidades</h2>
+              <p className="mt-0.5 text-xs text-slate-500">Ajuste a etapa pela lista e abra uma linha para editar ou agendar o próximo contato.</p>
+            </div>
+            <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
+              {filteredOpportunities.length.toLocaleString("pt-BR")} registros
+            </span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[980px] border-collapse text-left text-sm">
+              <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500">
+                <tr>
+                  <th className="px-4 py-3 font-semibold">Oportunidade</th>
+                  <th className="px-4 py-3 font-semibold">Etapa</th>
+                  <th className="px-4 py-3 font-semibold">Valor</th>
+                  <th className="px-4 py-3 font-semibold">Próxima ação</th>
+                  <th className="px-4 py-3 font-semibold">Responsável</th>
+                  <th className="px-4 py-3 text-right font-semibold">Ações</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredOpportunities.length === 0 ? (
+                  <tr>
+                    <td className="px-4 py-10 text-center text-sm text-slate-500" colSpan={6}>
+                      Nenhuma oportunidade encontrada com estes filtros.
+                    </td>
+                  </tr>
+                ) : filteredOpportunities.map((opportunity) => {
+                  const displayName = opportunity.nome_cliente || opportunity.nome_prospect || "Prospect sem nome";
+                  const dueAt = opportunity.proxima_acao_em ? Date.parse(opportunity.proxima_acao_em) : Number.NaN;
+                  const isOverdue = Number.isFinite(dueAt) && dueAt < queueNow;
+                  const canWriteOpportunity = can_write && opportunity.classificacao !== "pendente";
+                  const isExpanded = expandedOpportunityId === opportunity.oportunidade_id;
+                  const isDisabled = Boolean(movingOpportunityId || savingOpportunityId || creatingTaskOpportunityId);
+
+                  return (
+                    <Fragment key={opportunity.oportunidade_id}>
+                      <tr className="align-top hover:bg-slate-50/70">
+                        <td className="min-w-[230px] px-4 py-3">
+                          <p className="font-semibold text-slate-800">{opportunity.titulo}</p>
+                          <p className="mt-1 text-xs text-slate-500">{displayName}</p>
+                          <p className="mt-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--gold-dark)]">{opportunity.produto_nome || "Produto não informado"}</p>
+                        </td>
+                        <td className="min-w-[170px] px-4 py-3">
+                          <label className="sr-only" htmlFor={`opportunity-stage-${opportunity.oportunidade_id}`}>Etapa da oportunidade {opportunity.titulo}</label>
+                          <select
+                            className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-700 outline-none focus:border-[var(--gold)] disabled:opacity-50"
+                            disabled={isDisabled || !canWriteOpportunity}
+                            id={`opportunity-stage-${opportunity.oportunidade_id}`}
+                            onChange={(event) => void handleMoveOpportunity(opportunity, event.target.value)}
+                            value={opportunity.etapa_codigo}
+                          >
+                            {pipeline.map((stage) => <option key={stage.etapa_id} value={stage.codigo}>{stage.nome}</option>)}
+                          </select>
+                          {movingOpportunityId === opportunity.oportunidade_id ? <p className="mt-1 text-[10px] text-[var(--gold-dark)]">Atualizando etapa…</p> : null}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3">
+                          <p className="font-semibold text-[var(--navy)]">{formatCurrency(opportunity.valor_potencial)}</p>
+                          <p className="mt-1 text-xs text-slate-500">{opportunity.probabilidade ?? 0}% de probabilidade</p>
+                        </td>
+                        <td className="max-w-[300px] px-4 py-3">
+                          {opportunity.proxima_acao ? (
+                            <>
+                              <p className="line-clamp-2 text-xs leading-5 text-slate-700">{opportunity.proxima_acao}</p>
+                              <p className={`mt-1 text-[10px] ${isOverdue ? "font-semibold text-rose-700" : "text-slate-500"}`}>
+                                {opportunity.proxima_acao_em ? `${isOverdue ? "Atrasada · " : "Prazo · "}${formatDateTime(opportunity.proxima_acao_em)}` : "Sem prazo definido"}
+                              </p>
+                            </>
+                          ) : <span className="text-xs font-medium text-amber-800">Definir próximo contato</span>}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-600">{opportunity.responsavel_nome || "Sem responsável"}</td>
+                        <td className="whitespace-nowrap px-4 py-3 text-right">
+                          <button
+                            aria-expanded={isExpanded}
+                            className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-white"
+                            onClick={() => setExpandedOpportunityId(isExpanded ? null : opportunity.oportunidade_id)}
+                            type="button"
+                          >
+                            {isExpanded ? "Fechar" : "Editar / tarefa"}
+                          </button>
+                        </td>
+                      </tr>
+                      {isExpanded ? (
+                        <tr className="bg-slate-50/70">
+                          <td className="px-4 pb-4 pt-1" colSpan={6}>
+                            <div className="max-w-2xl">
+                              <OpportunityCard
+                                canDelete={can_delete && opportunity.classificacao !== "pendente"}
+                                canWrite={canWriteOpportunity}
+                                creatingTask={creatingTaskOpportunityId === opportunity.oportunidade_id}
+                                disabled={isDisabled}
+                                deleting={deletingOpportunityId === opportunity.oportunidade_id}
+                                key={`list-${opportunity.oportunidade_id}`}
+                                moving={movingOpportunityId === opportunity.oportunidade_id}
+                                onCreateTask={handleCreateTask}
+                                onDelete={handleDeleteOpportunity}
+                                onMove={handleMoveOpportunity}
+                                onUpdate={handleUpdateOpportunity}
+                                opportunity={opportunity}
+                                pipeline={pipeline}
+                                saving={savingOpportunityId === opportunity.oportunidade_id}
+                              />
+                            </div>
+                          </td>
+                        </tr>
+                      ) : null}
+                    </Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
       ) : (
         <section className="overflow-x-auto pb-2">
-          <div className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <p className="mb-2 px-1 text-xs text-slate-500">Role horizontalmente para percorrer todas as etapas do funil.</p>
+          <div className="flex w-max items-start gap-3">
             {pipeline.map(
               (stage) => {
                 const stageOpportunities =
@@ -1011,7 +1150,7 @@ export function CrmPage() {
 
                 return (
                   <div
-                    className="min-w-0 rounded-2xl border border-slate-200 bg-slate-100/60 p-3"
+                    className="w-[340px] max-w-[calc(100vw-3rem)] shrink-0 rounded-2xl border border-slate-200 bg-slate-100/60 p-3"
                     key={
                       stage.etapa_id
                     }
