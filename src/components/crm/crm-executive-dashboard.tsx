@@ -566,11 +566,9 @@ export function CrmExecutiveDashboard({ context }: { context: CrmScopeContext })
             <>
               <a
                 className="inline-flex min-h-10 items-center justify-center rounded-xl bg-[var(--brand-accent)] px-4 text-sm font-semibold text-[var(--brand-on-accent)] transition hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-accent)]"
-                href="https://credconsorcio360.grupocapuzzo.com.br/"
-                rel="noreferrer"
-                target="_blank"
+                href="/consorcio/propostas"
               >
-                Gerar proposta
+                Gerar proposta no Portal
               </a>
               <a
                 aria-label="Abrir sistema de vendas do Consórcio Servopa"
@@ -597,7 +595,7 @@ export function CrmExecutiveDashboard({ context }: { context: CrmScopeContext })
         <section className="flex flex-col justify-between gap-4 rounded-2xl border border-amber-300 bg-amber-50 p-4 sm:flex-row sm:items-center sm:p-5" role="alert">
           <div>
             <p className="text-sm font-semibold text-amber-950">Não foi possível carregar o painel executivo.</p>
-            <p className="mt-1 text-xs text-amber-900/80">A consulta foi bloqueada ou a migração do painel ainda não está publicada. Seus dados continuam protegidos.</p>
+            <p className="mt-1 text-xs text-amber-900/80">{error === "crm_query_timeout" ? "A consulta demorou além do limite. Tente novamente em alguns instantes." : error === "session_required" ? "Sua sessão expirou. Entre novamente no Portal." : error === "crm_scope_forbidden" ? "Seu acesso não permite consultar este painel." : "O painel está temporariamente indisponível. Tente novamente em alguns instantes."}</p>
           </div>
           <button className="min-h-10 rounded-xl border border-amber-400 px-4 text-sm font-semibold text-amber-950 hover:bg-amber-100" onClick={() => void refresh()} type="button">
             Tentar novamente

@@ -22,6 +22,14 @@ export type ClientDetail = {
   opportunities: ClientOpportunity[];
   leads: ClientLead[];
   portfolio_note: string;
+  validation?: {
+    explanation: string;
+    source: string | null;
+    source_status: string | null;
+    collected_at: string | null;
+    pending_items: { field: string | null; reason: string }[];
+    next_step: string;
+  };
 };
 export type ClientProductSource = {
   fonte: string;

@@ -5,7 +5,8 @@
   <div>
     <div class="eyebrow-line">Portal do Grupo Capuzzo</div>
     <h1><b>Treinamentos</b></h1>
-    <p>Escolha a empresa para ver os POPs, os cursos básicos e as ferramentas.</p>
+    <p>Comece pelo onboarding do Grupo e escolha a empresa para consultar os POPs, os cursos básicos e as ferramentas. Os clientes de BPO estão na Terceiriza Fácil.</p>
+    <a class="btn-pill outline" href="{{ url_for('portal_treinamento_manual', manual='grupo') }}">{{ ic('school') }} Comece aqui · Grupo Capuzzo</a>
   </div>
   <div class="tr-etapas-leg">
     {% for k, nome, desc in ETAPAS %}<span class="tr-etapa-chip e-{{ k }}"><i>{{ loop.index }}</i>{{ nome }}</span>{% endfor %}

@@ -1,0 +1,14 @@
+{% extends "portal/base.html" %}
+{% block title %}{{ manual.titulo }} · Treinamentos{% endblock %}
+{% block content %}
+<section class="hero">
+  <div>
+    <div class="eyebrow-line"><a href="{{ url_for('portal_treinamentos') }}">Treinamentos</a> · {{ manual.cliente }}</div>
+    <h1>{{ manual.titulo }}</h1>
+    <p>{{ manual.descricao }}</p>
+    <p>Use o índice do manual para navegar. Para localizar um termo, abra a leitura completa e use Ctrl+F.</p>
+  </div>
+  <a class="btn-pill outline" href="{{ url_for('portal_treinamento_manual_conteudo', manual=manual.id) }}" target="_blank" rel="noopener">{{ ic('open_in_new') }} Leitura completa</a>
+</section>
+<iframe title="{{ manual.titulo }}" src="{{ url_for('portal_treinamento_manual_conteudo', manual=manual.id) }}" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" style="width:100%;height:calc(100vh - 230px);min-height:650px;border:1px solid var(--line);border-radius:18px;background:#fff"></iframe>
+{% endblock %}
