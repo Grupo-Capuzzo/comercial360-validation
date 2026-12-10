@@ -1457,6 +1457,7 @@ function OpportunityCard({
   ) => Promise<void>;
   onDelete: (opportunity: CrmOpportunityRow) => Promise<void>;
 }) {
+  const proposalScope = useCrmScope();
   const [editing, setEditing] =
     useState(false);
 
@@ -1483,6 +1484,9 @@ function OpportunityCard({
         {displayName}
       </p>
       <a className="mt-2 inline-block text-xs font-semibold underline" href={`/crm/${opportunity.oportunidade_id}/formalizacao`}>Proposta, cadastro contratual e output</a>
+      {opportunity.produto_codigo === "CONSORCIO" ? (
+        <a className="mt-2 block text-xs font-semibold text-[var(--gold-dark)] underline" href={`/consorcio/propostas?scope=${encodeURIComponent(proposalScope)}&oportunidade=${opportunity.oportunidade_id}`}>Gerar proposta de consórcio no Portal</a>
+      ) : null}
 
       <div className="mt-4 flex items-center justify-between gap-3">
         <span className="text-sm font-semibold text-[var(--navy)]">

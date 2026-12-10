@@ -5,6 +5,10 @@ import { PortalError } from "@/services/portal.service";
 import { validScope, type CrmScopeContext } from "@/lib/crm/scope";
 
 export function crmDatabaseError(error: { code?: string; message?: string } | null): never {
+  if (error?.code === "57014") {
+    console.error("crm_database_timeout", { code: error.code });
+    throw new PortalError(504, "crm_query_timeout");
+  }
   if (error?.message?.includes("crm_record_has_history")) {
     throw new PortalError(409, "crm_record_has_history");
   }

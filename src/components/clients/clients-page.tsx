@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { loadClientBirthdays, loadClientDetail, loadClients as loadClientsScoped, type ClientDetail } from "@/services/clients.service";
 import type { Client360Row } from "@/types/database";
+import { commercialStatus, needsRegistrationReview, statusClasses, statusLabel } from "@/lib/crm/client-status";
 
 function formatDocument(value: string | null) {
   if (!value) return "Não informado";
@@ -27,29 +28,6 @@ function formatDocument(value: string | null) {
 
   return value;
 }
-
-function statusClasses(status: string | null) {
-  const normalized = status?.toLowerCase() ?? "";
-
-  if (normalized.includes("ativ")) {
-    return "bg-emerald-50 text-emerald-700 ring-emerald-600/20";
-  }
-
-  if (
-    normalized.includes("valida") ||
-    normalized.includes("pend") ||
-    normalized.includes("análise")
-  ) {
-    return "bg-amber-50 text-amber-700 ring-amber-600/20";
-  }
-
-  if (normalized.includes("inativ")) {
-    return "bg-slate-100 text-slate-600 ring-slate-500/20";
-  }
-
-  return "bg-slate-100 text-slate-600 ring-slate-500/20";
-}
-
 
 function dateLabel(value: string | null) {
   if (!value) return "Não informado";
@@ -138,7 +116,7 @@ export function ClientsPage() {
     return Array.from(
       new Set(
         clients
-          .map((client) => client.status_cliente)
+          .map((client) => commercialStatus(client))
           .filter((value): value is string => Boolean(value)),
       ),
     ).sort((a, b) => a.localeCompare(b, "pt-BR"));
@@ -157,7 +135,7 @@ export function ClientsPage() {
 
       const matchesStatus =
         statusFilter === "todos" ||
-        client.status_cliente === statusFilter;
+        (statusFilter === "cadastro" ? needsRegistrationReview(client.status_cliente) : commercialStatus(client) === statusFilter);
 
       return matchesQuery && matchesStatus;
     });
@@ -166,7 +144,7 @@ export function ClientsPage() {
   const activeClients = useMemo(
     () =>
       clients.filter((client) =>
-        client.status_cliente?.toLowerCase().includes("ativ"),
+        commercialStatus(client) === "ativo",
       ).length,
     [clients],
   );
@@ -254,6 +232,10 @@ export function ClientsPage() {
         </div>
       </section>
 
+      <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-950">
+        A situação comercial considera os produtos visíveis neste CRM. “Cadastro a conferir” indica que a integração ainda não confirmou o status geral do cadastro; um cliente pode ter contratos ativos ao mesmo tempo. Abra a ficha para consultar a origem e os pontos de conferência.
+      </p>
+
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="flex flex-col gap-3 border-b border-slate-200 p-4 sm:flex-row sm:items-center">
           <div className="flex-1">
@@ -274,9 +256,10 @@ export function ClientsPage() {
             <option value="todos">Todos os status</option>
             {statuses.map((status) => (
               <option key={status} value={status}>
-                {status}
+                {status === "em_validacao" ? "Comercial sem confirmação" : statusLabel(status)}
               </option>
             ))}
+            <option value="cadastro">Cadastro a conferir (qualquer situação comercial)</option>
           </select>
         </div>
 
@@ -319,7 +302,7 @@ export function ClientsPage() {
                       Contato
                     </th>
                     <th className="px-5 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                      Status
+                      Situação comercial / cadastro
                     </th>
                     <th className="px-5 py-3 text-center text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                       Vínculos
@@ -386,11 +369,12 @@ export function ClientsPage() {
                       <td className="px-5 py-4">
                         <span
                           className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ${statusClasses(
-                            client.status_cliente,
+                            commercialStatus(client),
                           )}`}
                         >
-                          {client.status_cliente || "Não definido"}
+                          {commercialStatus(client) === "em_validacao" ? "Sem confirmação comercial" : statusLabel(commercialStatus(client))}
                         </span>
+                        {needsRegistrationReview(client.status_cliente) ? <button className="mt-1 block text-left text-xs font-medium text-amber-700 underline underline-offset-2" onClick={() => void openClient(client.cliente_id_global)} type="button">Cadastro a conferir · ver motivo</button> : null}
                       </td>
 
                       <td className="px-5 py-4 text-center text-sm font-semibold text-slate-700">
@@ -459,8 +443,19 @@ export function ClientsPage() {
                   <DetailField label="WhatsApp do cliente" value={clientField(selectedClient.whatsapp)} />
                   <DetailField label="E-mail" value={clientField(selectedClient.email)} />
                   <DetailField label="Data de aniversário" value={dateLabel(selectedClient.data_nascimento)} />
-                  <DetailField label="Status no CRM" value={clientField(selectedClient.status_cliente)} />
+                  <DetailField label="Situação comercial neste CRM" value={commercialStatus(selectedClient) === "em_validacao" ? "Sem confirmação comercial" : statusLabel(commercialStatus(selectedClient))} />
+                  <DetailField label="Status geral do cadastro" value={statusLabel(selectedClient.status_cliente)} />
                 </dl>
+                {needsRegistrationReview(selectedClient.status_cliente) || selectedClient.validation?.pending_items.length ? (
+                  <section className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950" aria-label="Conferência do cadastro">
+                    <h3 className="font-semibold">O que precisa ser conferido no cadastro</h3>
+                    <p className="mt-2 leading-6">{selectedClient.validation?.explanation ?? "O status geral recebido da integração aguarda confirmação. Os vínculos de produtos e os contratos abaixo têm situação própria; um contrato ativo continua ativo."}</p>
+                    {selectedClient.validation?.source ? <p className="mt-2 text-xs">Origem: {selectedClient.validation.source} · situação recebida: {selectedClient.validation.source_status || "não informada"} · coleta {dateLabel(selectedClient.validation.collected_at)}.</p> : null}
+                    {selectedClient.validation ? <p className="mt-2 text-xs">{selectedClient.validation.pending_items.length ? `${selectedClient.validation.pending_items.length} pendência(s) cadastral(is) identificada(s).` : "Nenhuma pendência cadastral de campo foi registrada na base de qualidade."}</p> : null}
+                    {selectedClient.validation?.pending_items.length ? <ul className="mt-2 list-disc space-y-1 pl-5">{selectedClient.validation.pending_items.map((item, index) => <li key={`${item.field}-${index}`}>{item.field || "Cadastro"}: {item.reason.replace(/_/g, " ")}</li>)}</ul> : null}
+                    {selectedClient.validation?.next_step ? <p className="mt-2 font-medium">Próximo passo: {selectedClient.validation.next_step}</p> : null}
+                  </section>
+                ) : null}
                 <p className="mt-4 text-[11px] text-[var(--crm-muted)]">Fontes consultadas: {selectedClient.fonte_dados}.</p>
                 <div className="mt-5 flex flex-wrap gap-2">
                   {whatsappUrl(selectedClient.whatsapp) ? (
@@ -478,7 +473,7 @@ export function ClientsPage() {
                         <article className="rounded-xl bg-[var(--brand-bg)] p-3" key={`${product.produto_id}-${product.data_inicio ?? index}-${index}`}>
                           <div className="flex flex-wrap items-start justify-between gap-2">
                             <div><p className="font-semibold">{product.produto_nome}</p><p className="text-xs text-[var(--crm-muted)]">{product.empresa_nome} · {product.produto_codigo}</p></div>
-                            <span className="rounded-full border border-[var(--crm-border)] px-2.5 py-1 text-xs font-semibold">{product.status || "Situação não informada"}</span>
+                            <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ${statusClasses(product.status)}`}>{statusLabel(product.status)}</span>
                           </div>
                           <p className="mt-2 text-xs text-[var(--crm-muted)]">Início: {dateLabel(product.data_inicio)} · Encerramento: {dateLabel(product.data_fim)} · Vencimento: {dateLabel(product.data_vencimento)}</p>
                           {product.valor_referencia !== null ? <p className="mt-1 text-xs">Valor de referência: {moneyField(product.valor_referencia, selectedClient.can_view_values)}</p> : null}
@@ -513,7 +508,7 @@ export function ClientsPage() {
                       <div className="mt-3 space-y-2">
                         {selectedClient.servopa_contracts.map((contract) => (
                           <article className="rounded-xl bg-[var(--brand-bg)] p-3" key={contract.contrato}>
-                            <div className="flex flex-wrap items-start justify-between gap-2"><div><p className="font-semibold">Contrato {contract.contrato} · Grupo {contract.grupo ?? "—"} · Cota {contract.cota || "—"}</p><p className="text-xs text-[var(--crm-muted)]">{contract.produto || "Consórcio"}{contract.segmento ? ` · ${contract.segmento}` : ""} · venda {dateLabel(contract.data_venda)}</p></div><span className="rounded-full border border-[var(--crm-border)] px-2.5 py-1 text-xs font-semibold">{contract.status || "Situação não informada"}</span></div>
+                            <div className="flex flex-wrap items-start justify-between gap-2"><div><p className="font-semibold">Contrato {contract.contrato} · Grupo {contract.grupo ?? "—"} · Cota {contract.cota || "—"}</p><p className="text-xs text-[var(--crm-muted)]">{contract.produto || "Consórcio"}{contract.segmento ? ` · ${contract.segmento}` : ""} · venda {dateLabel(contract.data_venda)}</p></div><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ${statusClasses(contract.status)}`}>{statusLabel(contract.status)}</span></div>
                             <dl className="mt-2 grid gap-2 text-xs sm:grid-cols-3"><DetailField label="Crédito" value={moneyField(contract.credito, selectedClient.can_view_values)} /><DetailField label="Parcela" value={moneyField(contract.parcela, selectedClient.can_view_values)} /><DetailField label="Contemplado / alienado" value={`${contract.contemplado || "Não informado"} / ${contract.alienado || "Não informado"}`} /></dl>
                             <div className="mt-2 flex flex-wrap gap-2 text-xs text-[var(--crm-muted)]"><span>Seguro: {contract.seguro || "—"}</span><span>Flex: {contract.flex || "—"}</span><span>Contemplação: {dateLabel(contract.data_contemplacao)}</span><span>Cancelamento: {dateLabel(contract.data_cancelamento)}</span></div>
                             {contract.inadimplencia ? <p className="mt-2 rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs text-amber-950">Atraso registrado {contract.inadimplencia.ativa ? "na lista ativa" : "no histórico"}: {valueField(contract.inadimplencia.parcelas)} parcela(s) · {moneyField(contract.inadimplencia.valor_em_atraso, selectedClient.can_view_values)} · última ocorrência {dateLabel(contract.inadimplencia.ultima_ocorrencia)}.</p> : null}

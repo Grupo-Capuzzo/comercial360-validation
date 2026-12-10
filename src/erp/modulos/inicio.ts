@@ -8,6 +8,8 @@ import { apagarArquivo, lerArquivo, salvarArquivo } from "../core/arquivos";
 import { baixarIcs, compromissosDoDia, limparCacheIcs, urlIcsValida } from "../core/ics";
 import * as gerencial from "./gerencial";
 import { TEMA_GRUPO, checar_csrf, empresas_visiveis, escopo_demandas, exige_admin, filtro_chamados } from "./portal";
+import { MANUAIS, catalogoTreinamentos } from "../treinamentos/catalogo";
+import { FONTES } from "../templates.gen";
 
 /** As 3 etapas de treinamento de cada empresa (coluna "categoria" da tabela). */
 export const ETAPAS: [string, string, string][] = [
@@ -129,7 +131,7 @@ async function agenda_do_usuario(uid: number) {
 
 async function treinamentos_visiveis(user: any, slugs: string[]) {
   const linhas = await q("SELECT id, empresa_slug, categoria, titulo, descricao, link, arquivo_nome, arquivo_tamanho, criado_em, ativo FROM portal_treinamentos WHERE ativo = 1 ORDER BY criado_em DESC, id DESC");
-  return linhas.filter((t) => !t.empresa_slug || user.admin || slugs.includes(t.empresa_slug));
+  return [...catalogoTreinamentos(slugs, Boolean(user.admin)), ...linhas.filter((t) => t.empresa_slug !== "grao" && (!t.empresa_slug || user.admin || slugs.includes(t.empresa_slug)))];
 }
 
 export function registrar() {
@@ -182,11 +184,38 @@ export function registrar() {
 
   // ── Treinamentos: empresas → 3 etapas (POPs, Cursos básicos, Ferramentas) ──
   async function empresas_do_operador(user: any) {
-    return (await empresas_visiveis(user)).filter((e) => e.status !== "inativo" || user.admin);
+    return (await empresas_visiveis(user)).filter((e) => e.slug !== "grao" && (e.status !== "inativo" || user.admin));
   }
   function enfeitar(t: any) {
     return { ...t, etapa: etapa_de(t.categoria), formato: formato_de(t), data: data_br(t.criado_em), tam: t.arquivo_tamanho ? tamanho(t.arquivo_tamanho) : "" };
   }
+
+  async function manual_autorizado(id: string) {
+    const user = g().portal_user;
+    if (!user) abort(403);
+    const manual = MANUAIS.find((m) => m.id === id);
+    if (!manual) abort(404);
+    if (manual.empresa_slug && !(await empresas_do_operador(user)).some((e) => e.slug === manual.empresa_slug)) abort(403);
+    return manual;
+  }
+
+  get("portal_treinamento_manual", "/treinamentos/manuais/<manual>", async (id: string) => {
+    const manual = await manual_autorizado(id);
+    return render_template("portal/treinamento_manual.html", { t: TEMA_GRUPO, manual });
+  });
+
+  get("portal_treinamento_manual_conteudo", "/treinamentos/manuais/<manual>/conteudo", async (id: string) => {
+    await manual_autorizado(id);
+    const html = FONTES[`treinamentos/manuais/${id}.html`];
+    if (!html) abort(404);
+    const resposta = sendFile(html, { mimetype: "text/html; charset=utf-8", as_attachment: false });
+    // Isola os HTMLs fornecidos, inclusive se alguma marcação não for removida na importação.
+    resposta.headers.set("Content-Security-Policy", "default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'; sandbox allow-popups allow-popups-to-escape-sandbox");
+    resposta.headers.set("Cache-Control", "private, no-store");
+    resposta.headers.set("X-Content-Type-Options", "nosniff");
+    resposta.headers.set("Referrer-Policy", "no-referrer");
+    return resposta;
+  });
 
   get("portal_treinamentos", "/treinamentos", async () => {
     const user = g().portal_user;
@@ -194,7 +223,7 @@ export function registrar() {
     const slugs = empresas.map((e) => e.slug);
     const itens = (await treinamentos_visiveis(user, slugs)).map(enfeitar);
     const cards = empresas.map((e) => {
-      const deles = itens.filter((t) => !t.empresa_slug || t.empresa_slug === e.slug);
+      const deles = itens.filter((t: any) => (!t.empresa_slug || t.empresa_slug === e.slug) && (!t.empresas?.length || t.empresas.includes(e.slug)));
       return { ...e, total: deles.length, por_etapa: Object.fromEntries(ETAPAS.map(([k]) => [k, deles.filter((t) => t.etapa === k).length])) };
     });
     return render_template("portal/treinamentos.html", { t: TEMA_GRUPO, empresas: cards, ETAPAS });
@@ -205,7 +234,7 @@ export function registrar() {
     const empresas = await empresas_do_operador(user);
     const e = empresas.find((x) => x.slug === slug);
     if (!e) abort(empresas.length ? 403 : 404);
-    const itens = (await treinamentos_visiveis(user, [slug])).filter((t) => !t.empresa_slug || t.empresa_slug === slug).map(enfeitar);
+    const itens = (await treinamentos_visiveis(user, [slug])).filter((t: any) => (!t.empresa_slug || t.empresa_slug === slug) && (!t.empresas?.length || t.empresas.includes(slug))).map(enfeitar);
     const etapas = ETAPAS.map(([k, nome, desc], i) => ({ id: k, n: i + 1, nome, desc, itens: itens.filter((t) => t.etapa === k) }));
     const sel = request().args.get("t", null, "int");
     const editar = sel ? itens.find((x) => x.id === sel) ?? null : null;

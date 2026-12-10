@@ -12,7 +12,7 @@ export async function GET(_request: Request, { params }: Context) {
       throw new PortalError(400, "invalid_client_request");
     }
     const { db } = await requireCrmScope(escopo, { includeContext: false });
-    const result = await db.schema("api_comercial").rpc("crm_escopo_cliente_detalhe", {
+    const result = await db.schema("api_comercial").rpc("crm_escopo_cliente_status", {
       p_escopo: escopo,
       p_cliente_id: clienteId,
     });
