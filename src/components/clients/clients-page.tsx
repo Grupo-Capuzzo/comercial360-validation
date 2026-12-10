@@ -86,23 +86,27 @@ export function ClientsPage() {
       setLoading(true);
       setError(null);
 
-      const [result, birthdays] = await Promise.all([
-        loadClientsScoped(scope),
-        loadClientBirthdays(scope),
-      ]);
+      try {
+        const result = await loadClientsScoped(scope);
+        if (!active) return;
 
-      if (!active) return;
-
-      setBirthdayAlerts(new Map(birthdays.map((item) => [item.cliente_id_global, item.dias_para_aniversario])));
-
-      if (!result.ok) {
-        setError(result.error.message);
-        setClients([]);
-      } else {
-        setClients(result.data);
+        if (!result.ok) {
+          setError(result.error.message);
+          setClients([]);
+        } else {
+          setClients(result.data);
+          void loadClientBirthdays(scope).then((birthdays) => {
+            if (active) setBirthdayAlerts(new Map(birthdays.map((item) => [item.cliente_id_global, item.dias_para_aniversario])));
+          });
+        }
+      } catch {
+        if (active) {
+          setError("Não foi possível consultar os clientes. Tente novamente.");
+          setClients([]);
+        }
+      } finally {
+        if (active) setLoading(false);
       }
-
-      setLoading(false);
     }
 
     fetchClients();

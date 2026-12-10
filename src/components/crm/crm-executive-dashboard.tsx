@@ -423,27 +423,43 @@ function monthYearLabel(month: string) {
 
 export function CrmExecutiveDashboard({ context }: { context: CrmScopeContext }) {
   const router = useRouter();
-  const [data, setData] = useState<CrmExecutiveDashboardData | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [storedData, setStoredData] = useState<CrmExecutiveDashboardData | null>(null);
+  const [dashboardError, setDashboardError] = useState<{ scope: string; message: string } | null>(null);
+  const [dashboardReadyScope, setDashboardReadyScope] = useState<string | null>(null);
   const [selectedBranch, setSelectedBranch] = useState("todas");
+  const data = dashboardReadyScope === context.scope ? storedData : null;
+  const error = dashboardError?.scope === context.scope ? dashboardError.message : null;
+  const loading = dashboardReadyScope !== context.scope && error === null;
 
   const refresh = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    const result = await loadCrmExecutiveDashboard(context.scope);
-    if (result.ok) setData(result.data);
-    else setError(result.error);
-    setLoading(false);
+    setDashboardReadyScope(null);
+    setDashboardError(null);
+    try {
+      const result = await loadCrmExecutiveDashboard(context.scope);
+      if (result.ok) {
+        setStoredData(result.data);
+        setDashboardReadyScope(context.scope);
+      } else {
+        setDashboardError({ scope: context.scope, message: result.error });
+      }
+    } catch {
+      setDashboardError({ scope: context.scope, message: "crm_dashboard_unavailable" });
+    }
   }, [context.scope]);
 
   useEffect(() => {
     let active = true;
     void loadCrmExecutiveDashboard(context.scope).then((result) => {
       if (!active) return;
-      if (result.ok) setData(result.data);
-      else setError(result.error);
-      setLoading(false);
+      if (result.ok) {
+        setStoredData(result.data);
+        setDashboardReadyScope(context.scope);
+      } else {
+        setDashboardError({ scope: context.scope, message: result.error });
+      }
+    }).catch(() => {
+      if (!active) return;
+      setDashboardError({ scope: context.scope, message: "crm_dashboard_unavailable" });
     });
     return () => { active = false; };
   }, [context.scope]);
@@ -479,32 +495,39 @@ export function CrmExecutiveDashboard({ context }: { context: CrmScopeContext })
   }, [data?.can_view_values, visibleBranches]);
 
   const recordScope = context.general && selectedBranch !== "todas" ? selectedBranch : context.scope;
+  const dashboardReady = dashboardReadyScope === context.scope;
   const [contractReportState, setContractReportState] = useState<{ scope: string; result: Awaited<ReturnType<typeof loadRegisteredContracts>> } | null>(null);
   useEffect(() => {
     let current = true;
+    if (!dashboardReady) return () => { current = false; };
     void loadRegisteredContracts(recordScope).then((result) => {
       if (current) setContractReportState({ scope: recordScope, result });
     });
     return () => { current = false; };
-  }, [recordScope]);
+  }, [dashboardReady, recordScope]);
   const contractReport = contractReportState?.scope === recordScope ? contractReportState.result : null;
   const [notificationState, setNotificationState] = useState<{ scope: string; result: Awaited<ReturnType<typeof loadCrmNotificationSummary>> } | null>(null);
   useEffect(() => {
     let current = true;
+    if (!dashboardReady) return () => { current = false; };
     void loadCrmNotificationSummary(recordScope).then((result) => {
       if (current) setNotificationState({ scope: recordScope, result });
     });
     return () => { current = false; };
-  }, [recordScope]);
+  }, [dashboardReady, recordScope]);
   const notificationSummary = notificationState?.scope === recordScope && notificationState.result.ok ? notificationState.result.data : null;
   const [records,setRecords] = useState<{scope:string;leads:LeadCentralRow[];ops:CrmOpportunityRow[]}|null>(null);
   useEffect(()=>{
     let current=true;
-    Promise.all([loadLeads(recordScope),scopedRows<CrmOpportunityRow>(recordScope,"opportunities")]).then(([l,o])=>{
-      if(current && !l.error && !o.error) setRecords({scope:recordScope,leads:l.data,ops:o.data});
-    }).catch(()=>{});
+    if (!dashboardReady) return ()=>{current=false;};
+    void (async()=>{
+      const leadsResult = await loadLeads(recordScope);
+      if (!current || leadsResult.error) return;
+      const opportunitiesResult = await scopedRows<CrmOpportunityRow>(recordScope,"opportunities");
+      if(current && !opportunitiesResult.error) setRecords({scope:recordScope,leads:leadsResult.data,ops:opportunitiesResult.data});
+    })().catch(()=>{});
     return ()=>{current=false;};
-  },[recordScope]);
+  },[dashboardReady,recordScope]);
   const leads = records?.scope===recordScope ? records.leads : [];
   const ops = records?.scope===recordScope ? records.ops : [];
   const opportunityRows=(filter:(o:CrmOpportunityRow)=>boolean)=>ops.filter(filter).map(o=>({label:o.nome_cliente||o.nome_prospect||o.titulo,value:[o.etapa_nome, data?.can_view_values ? amount(o.valor_potencial):null, o.proxima_acao].filter(Boolean).join(" · ")}));
