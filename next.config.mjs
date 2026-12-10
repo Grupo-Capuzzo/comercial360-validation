@@ -1,5 +1,7 @@
 const nextConfig = {
   reactStrictMode: true,
+  // The Portal accepts training files up to 20 MB; leave room for multipart form overhead.
+  experimental: { proxyClientMaxBodySize: "22mb" },
   // One-time recovery codes must never appear in development request logs.
   logging: { incomingRequests: false, browserToTerminal: false },
   // Entrada do site = portal do Grupo (layout do Fernando, em /erp). O Comercial da Bia
