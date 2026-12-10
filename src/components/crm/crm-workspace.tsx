@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Component, useEffect, useState, type ErrorInfo, type ReactNode } from "react";
 
 import { ClientsPage } from "@/components/clients/clients-page";
 import { CrmPage } from "@/components/crm/crm-page";
@@ -12,6 +12,46 @@ import { ProductsPage } from "@/components/products/products-page";
 import { EMPRESAS } from "@/components/portal-grupo/portal-data";
 import type { CrmScopeContext } from "@/lib/crm/scope";
 import { scopedRows } from "@/services/crm-scope.client";
+
+type PipelineBoundaryProps = { children: ReactNode; onReturn: () => void };
+type PipelineBoundaryState = { error: Error | null; resetKey: number };
+
+class PipelineErrorBoundary extends Component<PipelineBoundaryProps, PipelineBoundaryState> {
+  state: PipelineBoundaryState = { error: null, resetKey: 0 };
+
+  static getDerivedStateFromError(error: unknown): Partial<PipelineBoundaryState> {
+    return { error: error instanceof Error ? error : new Error("Erro inesperado no pipeline.") };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error("Falha ao renderizar Pipeline e tarefas", error, info);
+  }
+
+  private retry = () => {
+    this.setState((state) => ({ error: null, resetKey: state.resetKey + 1 }));
+  };
+
+  render() {
+    if (this.state.error) {
+      return (
+        <section className="rounded-xl border border-rose-200 bg-rose-50 p-5" role="alert">
+          <h2 className="font-semibold text-rose-900">Não foi possível abrir Pipeline e tarefas.</h2>
+          <p className="mt-1 text-sm text-rose-800">O restante do CRM continua disponível. Tente abrir o painel novamente ou volte para a fila comercial.</p>
+          <details className="mt-3 text-xs text-rose-800">
+            <summary className="cursor-pointer font-semibold">Detalhes técnicos</summary>
+            <pre className="mt-2 overflow-x-auto whitespace-pre-wrap">{this.state.error.name}: {this.state.error.message}</pre>
+          </details>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <button className="rounded-lg bg-[var(--navy)] px-3 py-2 text-xs font-semibold text-white" onClick={this.retry} type="button">Tentar novamente</button>
+            <button className="rounded-lg border border-rose-300 bg-white px-3 py-2 text-xs font-semibold text-rose-900" onClick={this.props.onReturn} type="button">Voltar para Comercial hoje</button>
+          </div>
+        </section>
+      );
+    }
+
+    return <div key={this.state.resetKey}>{this.props.children}</div>;
+  }
+}
 
 function Interactions({ scope }: { scope: string }) {
   const [result, setResult] = useState<{
@@ -158,7 +198,11 @@ export function CrmWorkspace({
                 }} /></div>
               ) : null}
               {visitedTabs.has("pipeline") ? (
-                <div hidden={tab !== "pipeline"}><CrmPage /></div>
+                <div hidden={tab !== "pipeline"}>
+                  <PipelineErrorBoundary onReturn={() => setTab("today")}>
+                    <CrmPage />
+                  </PipelineErrorBoundary>
+                </div>
               ) : null}
               {visitedTabs.has("dashboard") ? (
                 <div hidden={tab !== "dashboard"}><CrmExecutiveDashboard context={context} /></div>
