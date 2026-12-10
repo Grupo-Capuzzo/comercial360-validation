@@ -2,11 +2,11 @@
 import { useCrmPermissions, useCrmScope } from "@/components/crm/scope-context";
 
 import {
-  Fragment,
   FormEvent,
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 
@@ -156,7 +156,10 @@ export function CrmPage() {
   const [product, setProduct] = useState("todos");
   const [responsible, setResponsible] = useState("todos");
   const [pipelineView, setPipelineView] = useState<"quadro" | "lista">("quadro");
+  const [workspaceView, setWorkspaceView] = useState<"pipeline" | "followups" | "tasks">("pipeline");
   const [expandedOpportunityId, setExpandedOpportunityId] = useState<string | null>(null);
+  const [taskFormOnOpen, setTaskFormOnOpen] = useState(false);
+  const boardScrollRef = useRef<HTMLDivElement>(null);
   const [taskFilter, setTaskFilter] = useState<TaskQueueFilter>("pendentes");
   const [taskQuery, setTaskQuery] = useState("");
   const [taskResponsible, setTaskResponsible] = useState("todos");
@@ -419,6 +422,7 @@ export function CrmPage() {
   const followUpItemsToShow = showAllFollowUps
     ? opportunitiesWithoutPendingTask
     : opportunitiesWithoutPendingTask.slice(0, 6);
+  const selectedOpportunity = opportunities.find((item) => item.oportunidade_id === expandedOpportunityId) ?? null;
 
   async function handleMoveOpportunity(
     opportunity: CrmOpportunityRow,
@@ -789,21 +793,12 @@ export function CrmPage() {
   return (
     <div className="space-y-6">
       {opportunities.some(row => row.classificacao === "pendente") && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm">Há negócios pendentes de classificação. Eles permanecem no histórico do CRM Geral e não podem ser operados até a validação da empresa.</p>}
-      <section>
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--gold)]">
-          Portal Grupo Capuzzo
-        </p>
-
-        <h1 className="mt-2 font-serif text-3xl font-semibold text-[var(--navy)] sm:text-4xl">
-          CRM
-        </h1>
-
-        <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-500">
-          Funil comercial centralizado para
-          acompanhar oportunidades, valores,
-          responsáveis, próximas ações e
-          tarefas.
-        </p>
+      <section className="flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--gold-dark)]">Vendas do grupo</p>
+          <h2 className="mt-1 text-xl font-semibold text-[var(--navy)]">Pipeline comercial</h2>
+        </div>
+        <p className="text-xs text-slate-500">Acompanhe etapas, próximos contatos e tarefas em áreas separadas.</p>
       </section>
 
       {message ? (
@@ -842,7 +837,7 @@ export function CrmPage() {
         </section>
       ) : null}
 
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <section className="grid grid-cols-2 gap-2 xl:grid-cols-4">
         <Metric
           label="Oportunidades abertas"
           value={openOpportunities.toLocaleString(
@@ -872,7 +867,29 @@ export function CrmPage() {
         />
       </section>
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+      <nav aria-label="Visões de vendas" className="flex max-w-full gap-2 overflow-x-auto border-b border-slate-200 pb-2">
+        {([
+          ["pipeline", "Pipeline", openOpportunities],
+          ["followups", "Sem follow-up", opportunitiesWithoutPendingTask.length],
+          ["tasks", "Tarefas", pendingTasks],
+        ] as const).map(([view, label, count]) => (
+          <button
+            aria-pressed={workspaceView === view}
+            className={`shrink-0 rounded-full px-4 py-2 text-sm font-semibold transition ${workspaceView === view ? "bg-[var(--navy)] text-white" : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50"}`}
+            key={view}
+            onClick={() => {
+              setWorkspaceView(view);
+              setExpandedOpportunityId(null);
+              setTaskFormOnOpen(false);
+            }}
+            type="button"
+          >
+            {label}<span className={`ml-2 rounded-full px-2 py-0.5 text-xs ${workspaceView === view ? "bg-white/15" : "bg-slate-100"}`}>{count}</span>
+          </button>
+        ))}
+      </nav>
+
+      {workspaceView !== "tasks" ? <section className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
         <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_220px_240px_auto]">
           <input
             className="input"
@@ -936,7 +953,7 @@ export function CrmPage() {
             )}
           </select>
 
-          <div className="flex h-11 items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1" role="group" aria-label="Modo de visualização das oportunidades">
+          {workspaceView === "pipeline" ? <div className="flex h-11 items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1" role="group" aria-label="Modo de visualização das oportunidades">
             <button
               aria-pressed={pipelineView === "quadro"}
               className={`h-full flex-1 rounded-lg px-3 text-xs font-semibold transition ${pipelineView === "quadro" ? "bg-white text-[var(--navy)] shadow-sm" : "text-slate-500 hover:text-slate-800"}`}
@@ -953,11 +970,11 @@ export function CrmPage() {
             >
               Lista
             </button>
-          </div>
+          </div> : null}
         </div>
-      </section>
+      </section> : null}
 
-      {!loading ? (
+      {workspaceView === "followups" && !loading ? (
         <section className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 shadow-sm sm:p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
@@ -968,7 +985,7 @@ export function CrmPage() {
                 Oportunidades sem tarefa de follow-up
               </h2>
               <p className="mt-1 max-w-3xl text-sm text-slate-600">
-                Leads encaminhados ao CRM aparecem aqui até terem uma tarefa pendente. Agende uma data combinada com o cliente; prazos de SLA por etapa ainda precisam ser definidos pela empresa.
+                Leads sem tarefa ativa aguardam a definição do próximo contato combinado.
               </p>
             </div>
             <span className="rounded-full bg-white px-3 py-1.5 text-sm font-semibold text-amber-900 ring-1 ring-amber-200">
@@ -985,11 +1002,12 @@ export function CrmPage() {
               {followUpItemsToShow.map((opportunity) => (
                 <FollowUpQueueItem
                   canWrite={can_write && opportunity.classificacao !== "pendente"}
-                  creating={creatingTaskOpportunityId === opportunity.oportunidade_id}
-                  disabled={Boolean(movingOpportunityId || savingOpportunityId || creatingTaskOpportunityId)}
                   key={opportunity.oportunidade_id}
                   now={queueNow}
-                  onCreateTask={handleCreateTask}
+                  onOpen={(selected) => {
+                    setTaskFormOnOpen(true);
+                    setExpandedOpportunityId(selected.oportunidade_id);
+                  }}
                   opportunity={opportunity}
                 />
               ))}
@@ -1008,7 +1026,7 @@ export function CrmPage() {
         </section>
       ) : null}
 
-      {loading ? (
+      {workspaceView === "pipeline" && (loading ? (
         <section className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
           Carregando CRM...
         </section>
@@ -1047,12 +1065,10 @@ export function CrmPage() {
                   const dueAt = opportunity.proxima_acao_em ? Date.parse(opportunity.proxima_acao_em) : Number.NaN;
                   const isOverdue = Number.isFinite(dueAt) && dueAt < queueNow;
                   const canWriteOpportunity = can_write && opportunity.classificacao !== "pendente";
-                  const isExpanded = expandedOpportunityId === opportunity.oportunidade_id;
                   const isDisabled = Boolean(movingOpportunityId || savingOpportunityId || creatingTaskOpportunityId);
 
                   return (
-                    <Fragment key={opportunity.oportunidade_id}>
-                      <tr className="align-top hover:bg-slate-50/70">
+                    <tr className="align-top hover:bg-slate-50/70" key={opportunity.oportunidade_id}>
                         <td className="min-w-[230px] px-4 py-3">
                           <p className="font-semibold text-slate-800">{opportunity.titulo}</p>
                           <p className="mt-1 text-xs text-slate-500">{displayName}</p>
@@ -1088,42 +1104,18 @@ export function CrmPage() {
                         <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-600">{opportunity.responsavel_nome || "Sem responsável"}</td>
                         <td className="whitespace-nowrap px-4 py-3 text-right">
                           <button
-                            aria-expanded={isExpanded}
+                            aria-expanded={expandedOpportunityId === opportunity.oportunidade_id}
                             className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-white"
-                            onClick={() => setExpandedOpportunityId(isExpanded ? null : opportunity.oportunidade_id)}
+                            onClick={() => {
+                              setTaskFormOnOpen(false);
+                              setExpandedOpportunityId(opportunity.oportunidade_id);
+                            }}
                             type="button"
                           >
-                            {isExpanded ? "Fechar" : "Editar / tarefa"}
+                            Abrir
                           </button>
                         </td>
                       </tr>
-                      {isExpanded ? (
-                        <tr className="bg-slate-50/70">
-                          <td className="px-4 pb-4 pt-1" colSpan={6}>
-                            <div className="max-w-2xl">
-                              <OpportunityCard
-                                canDelete={can_delete && opportunity.classificacao !== "pendente"}
-                                canWrite={canWriteOpportunity}
-                                creatingTask={creatingTaskOpportunityId === opportunity.oportunidade_id}
-                                disabled={isDisabled}
-                                deleting={deletingOpportunityId === opportunity.oportunidade_id}
-                                key={`list-${opportunity.oportunidade_id}`}
-                                moving={movingOpportunityId === opportunity.oportunidade_id}
-                                onCreateTask={handleCreateTask}
-                                onDelete={handleDeleteOpportunity}
-                                onMove={handleMoveOpportunity}
-                                onUpdate={handleUpdateOpportunity}
-                                opportunity={opportunity}
-                                pipeline={pipeline}
-                                saving={savingOpportunityId === opportunity.oportunidade_id}
-                                expanded
-                                onToggleExpanded={() => setExpandedOpportunityId(null)}
-                              />
-                            </div>
-                          </td>
-                        </tr>
-                      ) : null}
-                    </Fragment>
                   );
                 })}
               </tbody>
@@ -1131,8 +1123,15 @@ export function CrmPage() {
           </div>
         </section>
       ) : (
-        <section className="overflow-x-auto pb-2">
-          <p className="mb-2 px-1 text-xs text-slate-500">Role horizontalmente para percorrer todas as etapas do funil.</p>
+        <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-slate-500">Etapas do funil <span className="mx-1 text-slate-300">·</span> percorra na horizontal sem reduzir a página.</p>
+            <div className="flex gap-1.5">
+              <button aria-label="Ver etapas anteriores" className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-50" onClick={() => boardScrollRef.current?.scrollBy({ left: -720, behavior: "smooth" })} type="button">←</button>
+              <button aria-label="Ver próximas etapas" className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-50" onClick={() => boardScrollRef.current?.scrollBy({ left: 720, behavior: "smooth" })} type="button">→</button>
+            </div>
+          </div>
+          <div aria-label="Etapas do funil de vendas" className="crm-board-scroll max-w-full overflow-x-auto pb-3" ref={boardScrollRef} role="region" tabIndex={0}>
           <div className="flex w-max items-start gap-3">
             {pipeline.map(
               (stage) => {
@@ -1156,7 +1155,7 @@ export function CrmPage() {
 
                 return (
                   <div
-                    className="w-[340px] max-w-[calc(100vw-3rem)] shrink-0 rounded-2xl border border-slate-200 bg-slate-100/60 p-3"
+                    className="w-[320px] max-w-[calc(100vw-2rem)] shrink-0 rounded-2xl border border-slate-200 bg-slate-100/60 p-3"
                     key={
                       stage.etapa_id
                     }
@@ -1170,11 +1169,6 @@ export function CrmPage() {
                             }
                           </h2>
 
-                          <p className="mt-1 text-[10px] uppercase tracking-wide text-slate-400">
-                            {stage.probabilidade_padrao ??
-                              0}
-                            % padrão
-                          </p>
                         </div>
 
                         <span className="rounded-full bg-slate-100 px-2 py-1 text-xs font-semibold text-slate-600">
@@ -1184,7 +1178,7 @@ export function CrmPage() {
                         </span>
                       </div>
 
-                      <p className="mt-3 text-xs font-semibold text-slate-600">
+                      <p className="mt-2 text-xs font-semibold text-slate-600">
                         {formatCurrency(
                           stageValue,
                         )}
@@ -1194,8 +1188,8 @@ export function CrmPage() {
                     <div className="space-y-3">
                       {stageOpportunities.length ===
                       0 ? (
-                        <div className="rounded-xl border border-dashed border-slate-300 bg-white/60 p-5 text-center text-xs text-slate-400">
-                          Sem oportunidades
+                        <div className="rounded-xl border border-dashed border-slate-300 bg-white/60 p-4 text-center text-xs text-slate-400">
+                          Nenhuma oportunidade
                         </div>
                       ) : (
                         stageOpportunities.map(
@@ -1232,8 +1226,10 @@ export function CrmPage() {
                               onUpdate={
                                 handleUpdateOpportunity
                               }
-                              expanded={expandedOpportunityId === opportunity.oportunidade_id}
-                              onToggleExpanded={() => setExpandedOpportunityId(expandedOpportunityId === opportunity.oportunidade_id ? null : opportunity.oportunidade_id)}
+                              onToggleExpanded={() => {
+                                setTaskFormOnOpen(false);
+                                setExpandedOpportunityId(opportunity.oportunidade_id);
+                              }}
                               opportunity={
                                 opportunity
                               }
@@ -1254,10 +1250,47 @@ export function CrmPage() {
               },
             )}
           </div>
+          </div>
         </section>
-      )}
+      ))}
 
-      <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+      {selectedOpportunity ? (
+        <div className="fixed inset-0 z-[70]">
+          <button aria-label="Fechar detalhes da oportunidade" className="absolute inset-0 bg-slate-950/35" onClick={() => { setExpandedOpportunityId(null); setTaskFormOnOpen(false); }} type="button" />
+          <aside aria-labelledby="crm-opportunity-drawer-title" aria-modal="true" className="absolute inset-y-0 right-0 flex w-full max-w-xl flex-col overflow-hidden border-l border-slate-200 bg-[var(--surface-muted)] shadow-2xl" role="dialog">
+            <header className="flex items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-4">
+              <div className="min-w-0">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--gold-dark)]">Oportunidade</p>
+                <h2 className="mt-1 truncate text-base font-semibold text-[var(--navy)]" id="crm-opportunity-drawer-title">{selectedOpportunity.titulo}</h2>
+              </div>
+              <button aria-label="Fechar" className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-slate-200 text-lg text-slate-600 hover:bg-slate-50" onClick={() => { setExpandedOpportunityId(null); setTaskFormOnOpen(false); }} type="button">×</button>
+            </header>
+            <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
+              <OpportunityCard
+                canDelete={can_delete && selectedOpportunity.classificacao !== "pendente"}
+                canWrite={can_write && selectedOpportunity.classificacao !== "pendente"}
+                creatingTask={creatingTaskOpportunityId === selectedOpportunity.oportunidade_id}
+                disabled={Boolean(movingOpportunityId || savingOpportunityId || creatingTaskOpportunityId)}
+                deleting={deletingOpportunityId === selectedOpportunity.oportunidade_id}
+                moving={movingOpportunityId === selectedOpportunity.oportunidade_id}
+                onCreateTask={handleCreateTask}
+                onDelete={handleDeleteOpportunity}
+                onMove={handleMoveOpportunity}
+                onUpdate={handleUpdateOpportunity}
+                opportunity={selectedOpportunity}
+                pipeline={pipeline}
+                saving={savingOpportunityId === selectedOpportunity.oportunidade_id}
+                expanded
+                initialTaskForm={taskFormOnOpen}
+                key={selectedOpportunity.oportunidade_id}
+                onToggleExpanded={() => { setExpandedOpportunityId(null); setTaskFormOnOpen(false); }}
+              />
+            </div>
+          </aside>
+        </div>
+      ) : null}
+
+      {workspaceView === "tasks" ? (<section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="border-b border-slate-200 px-5 py-4">
           <h2 className="font-serif text-xl font-semibold text-[var(--navy)]">
             Fila de tarefas
@@ -1448,9 +1481,30 @@ export function CrmPage() {
             ) : null}
           </>
         )}
-      </section>
+      </section>) : null}
 
       <style jsx>{`
+        .crm-board-scroll {
+          overscroll-behavior-x: contain;
+          scrollbar-color: #c8a55b #ebe7df;
+          scrollbar-width: thin;
+        }
+
+        .crm-board-scroll::-webkit-scrollbar {
+          height: 10px;
+        }
+
+        .crm-board-scroll::-webkit-scrollbar-track {
+          border-radius: 999px;
+          background: #ebe7df;
+        }
+
+        .crm-board-scroll::-webkit-scrollbar-thumb {
+          border: 2px solid #ebe7df;
+          border-radius: 999px;
+          background: #c8a55b;
+        }
+
         .input {
           width: 100%;
           height: 44px;
@@ -1478,94 +1532,44 @@ function FollowUpQueueItem({
   opportunity,
   now,
   canWrite,
-  creating,
-  disabled,
-  onCreateTask,
+  onOpen,
 }: {
   opportunity: CrmOpportunityRow;
   now: number;
   canWrite: boolean;
-  creating: boolean;
-  disabled: boolean;
-  onCreateTask: (
-    opportunity: CrmOpportunityRow,
-    event: FormEvent<HTMLFormElement>,
-  ) => Promise<string | null>;
+  onOpen: (opportunity: CrmOpportunityRow) => void;
 }) {
   const displayName = opportunity.nome_cliente || opportunity.nome_prospect || "Prospect sem nome";
   const plannedAt = opportunity.proxima_acao_em ? Date.parse(opportunity.proxima_acao_em) : Number.NaN;
   const overdue = Number.isFinite(plannedAt) && plannedAt < now;
   const statusLabel = !Number.isFinite(plannedAt)
-    ? "Sem prazo de follow-up"
+    ? "Sem prazo"
     : overdue
-      ? "Ação vencida; tarefa não registrada"
-      : "Ação prevista; tarefa não registrada";
-  const followUpDefault = Number.isFinite(plannedAt) && plannedAt >= now + 60_000
-    ? toDateTimeLocal(opportunity.proxima_acao_em)
-    : toDateTimeLocal(new Date(now + 60 * 60 * 1000).toISOString());
+      ? "Ação vencida"
+      : "Sem tarefa ativa";
 
   return (
-    <article className="rounded-xl border border-amber-200 bg-white p-4 shadow-sm">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--gold-dark)]">
+    <article className="flex flex-col justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center">
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--gold-dark)]">
             {opportunity.produto_nome || "Produto não informado"} · {opportunity.etapa_nome}
           </p>
-          <h3 className="mt-1 text-sm font-semibold text-slate-800">{opportunity.titulo}</h3>
-          <p className="mt-1 text-xs text-slate-500">
-            {displayName} · {opportunity.responsavel_nome || "Sem responsável definido"} · {formatCurrency(opportunity.valor_potencial)}
-          </p>
+          <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${overdue ? "bg-rose-50 text-rose-700" : "bg-amber-50 text-amber-800"}`}>
+            {statusLabel}
+          </span>
         </div>
-        <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${overdue ? "bg-rose-50 text-rose-700" : "bg-amber-50 text-amber-800"}`}>
-          {statusLabel}
-        </span>
-      </div>
-
-      {opportunity.proxima_acao ? (
-        <p className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-xs leading-5 text-slate-600">
-          Próxima ação cadastrada: {opportunity.proxima_acao}
-          {opportunity.proxima_acao_em ? ` · ${formatDateTime(opportunity.proxima_acao_em)}` : ""}
+        <h3 className="mt-1 truncate text-sm font-semibold text-slate-800">{opportunity.titulo}</h3>
+        <p className="mt-1 truncate text-xs text-slate-500">
+          {displayName} · {opportunity.responsavel_nome || "Sem responsável"} · {formatCurrency(opportunity.valor_potencial)}
         </p>
-      ) : null}
-
+        {opportunity.proxima_acao ? <p className="mt-1 truncate text-xs text-slate-600">Próximo passo: {opportunity.proxima_acao}{opportunity.proxima_acao_em ? ` · ${formatDateTime(opportunity.proxima_acao_em)}` : ""}</p> : null}
+      </div>
       {canWrite ? (
-        <form
-          className="mt-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_220px_auto] sm:items-end"
-          onSubmit={(event) => void onCreateTask(opportunity, event)}
-        >
-          <label className="block text-[11px] font-medium text-slate-600">
-            Ação de follow-up
-            <input
-              className="input mt-1"
-              defaultValue={opportunity.proxima_acao || `Retornar contato com ${displayName}`}
-              maxLength={180}
-              name="titulo"
-              required
-            />
-          </label>
-          <label className="block text-[11px] font-medium text-slate-600">
-            Data e hora combinadas
-            <input
-              className="input mt-1"
-              defaultValue={followUpDefault}
-              min={toDateTimeLocal(new Date(now).toISOString())}
-              name="prazo_em"
-              required
-              type="datetime-local"
-            />
-          </label>
-          {overdue ? <p className="text-[11px] text-rose-700 sm:col-span-3">O prazo anterior venceu. Selecione uma nova data e hora para concluir o agendamento.</p> : null}
-          <button
-            className="h-11 rounded-lg bg-[var(--navy)] px-4 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
-            disabled={disabled}
-            type="submit"
-          >
-            {creating ? "Agendando..." : "Agendar retorno"}
-          </button>
-        </form>
-      ) : (
-        <p className="mt-3 text-xs text-slate-500">Aguardando agendamento por um usuário com permissão de edição.</p>
-      )}
+        <button className="shrink-0 rounded-lg bg-[var(--navy)] px-3 py-2 text-xs font-semibold text-white hover:bg-[var(--navy-soft)]" onClick={() => onOpen(opportunity)} type="button">
+          Agendar follow-up
+        </button>
+      ) : <span className="shrink-0 text-xs text-slate-500">Aguardando permissão para editar</span>}
     </article>
   );
 }
@@ -1581,6 +1585,7 @@ function OpportunityCard({
   deleting,
   disabled,
   expanded = false,
+  initialTaskForm = false,
   onToggleExpanded,
   onMove,
   onUpdate,
@@ -1597,6 +1602,7 @@ function OpportunityCard({
   deleting: boolean;
   disabled: boolean;
   expanded?: boolean;
+  initialTaskForm?: boolean;
   onToggleExpanded?: () => void;
   onMove: (opportunity: CrmOpportunityRow, stageCode: string) => Promise<string | null>;
   onUpdate: (opportunity: CrmOpportunityRow, form: FormData) => Promise<string | null>;
@@ -1605,11 +1611,14 @@ function OpportunityCard({
 }) {
   const proposalScope = useCrmScope();
   const [editing, setEditing] = useState(false);
-  const [taskForm, setTaskForm] = useState(false);
+  const [taskForm, setTaskForm] = useState(initialTaskForm);
   const [cardFeedback, setCardFeedback] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const displayName = opportunity.nome_cliente || opportunity.nome_prospect || "Prospect sem nome";
   const actionTimestamp = opportunity.proxima_acao_em ? Date.parse(opportunity.proxima_acao_em) : Number.NaN;
   const isActionOverdue = Number.isFinite(actionTimestamp) && actionTimestamp < Date.now();
+  const taskDueDefault = Number.isFinite(actionTimestamp) && actionTimestamp >= Date.now() + 60_000
+    ? toDateTimeLocal(opportunity.proxima_acao_em)
+    : toDateTimeLocal(new Date(Date.now() + 60 * 60_000).toISOString());
   const hasDetailsOpen = expanded || editing || taskForm;
 
   function toggleDetails() {
@@ -1674,9 +1683,9 @@ function OpportunityCard({
 
       <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2.5">
         <button aria-expanded={hasDetailsOpen} className="rounded-lg border border-slate-200 px-2.5 py-2 text-[11px] font-semibold text-slate-600 hover:bg-slate-50" onClick={toggleDetails} type="button">
-          {hasDetailsOpen ? "Recolher" : "Detalhes"}
+          {hasDetailsOpen ? "Fechar painel" : "Abrir oportunidade"}
         </button>
-        {canWrite ? (
+        {hasDetailsOpen && canWrite ? (
           <>
             <button className="rounded-lg border border-slate-200 px-2.5 py-2 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50" disabled={disabled} onClick={() => {
               setCardFeedback(null);
@@ -1765,7 +1774,7 @@ function OpportunityCard({
               }
             }}>
               <CardField label="Título da tarefa">
-                <input className="w-full h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700 outline-none focus:border-[var(--gold)]" name="titulo" placeholder="Ex.: Fazer follow-up" required />
+                <input className="w-full h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700 outline-none focus:border-[var(--gold)]" defaultValue={opportunity.proxima_acao || `Retornar contato com ${displayName}`} name="titulo" placeholder="Ex.: Fazer follow-up" required />
               </CardField>
               <CardField label="Descrição">
                 <textarea className="w-full min-h-[64px] rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-700 outline-none focus:border-[var(--gold)]" name="descricao" />
@@ -1783,7 +1792,7 @@ function OpportunityCard({
                 </CardField>
               </div>
               <CardField label="Prazo">
-                <input className="w-full h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700 outline-none focus:border-[var(--gold)]" name="prazo_em" type="datetime-local" />
+                <input className="w-full h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700 outline-none focus:border-[var(--gold)]" defaultValue={taskDueDefault} min={toDateTimeLocal(new Date().toISOString())} name="prazo_em" required type="datetime-local" />
               </CardField>
               <p className="text-[10px] leading-4 text-slate-500">Responsável padrão: responsável da oportunidade; se não houver, o usuário autenticado no portal.</p>
               <button className="w-full rounded-lg bg-[var(--gold)] px-3 py-2.5 text-xs font-bold text-[var(--navy)] disabled:opacity-50" disabled={creatingTask || disabled} type="submit">{creatingTask ? "Criando..." : "Criar tarefa"}</button>
@@ -1850,12 +1859,12 @@ function Metric({
   value: string;
 }) {
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-      <p className="text-xs font-medium text-slate-500">
+    <div className="rounded-xl border border-slate-200 bg-white px-3 py-2.5">
+      <p className="text-[11px] font-medium text-slate-500">
         {label}
       </p>
 
-      <p className="mt-3 text-2xl font-semibold text-[var(--navy)]">
+      <p className="mt-1 text-lg font-semibold leading-6 text-[var(--navy)]">
         {value}
       </p>
     </div>
