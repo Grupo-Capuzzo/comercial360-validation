@@ -1,0 +1,50 @@
+{% extends "portal/base.html" %}
+{% block title %}{{ treinamento.titulo }} · Treinamentos{% endblock %}
+{% block head %}
+<style>
+  .tr-html-head{display:flex;align-items:flex-start;justify-content:space-between;gap:20px;margin:20px 0 14px}
+  .tr-html-head h1{margin:6px 0 8px}
+  .tr-html-head p{margin:0;color:var(--muted);max-width:850px}
+  .tr-share{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end;margin:14px 0;padding:14px 16px;border:1px solid var(--line);border-radius:16px;background:var(--surface)}
+  .tr-share label{grid-column:1/-1;font-size:13px;font-weight:700}
+  .tr-share input{width:100%;min-width:0;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--text)}
+  .tr-share small{grid-column:1/-1;color:var(--muted)}
+  .tr-html-frame{display:block;width:100%;height:calc(100vh - 330px);min-height:720px;border:1px solid var(--line);border-radius:16px;background:#fff}
+  @media(max-width:700px){.tr-html-head{display:block}.tr-html-head>.btn-pill{margin-top:12px}.tr-share{grid-template-columns:1fr}.tr-share label,.tr-share small{grid-column:auto}.tr-html-frame{height:calc(100vh - 390px);min-height:620px}}
+</style>
+{% endblock %}
+{% block content %}
+<section class="tr-html-head">
+  <div>
+    <div class="eyebrow-line"><a href="{{ url_for('portal_treinamentos') }}">Treinamentos</a> · {{ empresa_nome }} · POP</div>
+    <h1>{{ treinamento.titulo }}</h1>
+    {% if treinamento.descricao %}<p>{{ treinamento.descricao }}</p>{% endif %}
+  </div>
+  <a class="btn-pill outline" href="{{ back_url }}">{{ ic('arrow_back') }} Voltar aos POPs</a>
+</section>
+<section class="tr-share" aria-label="Compartilhar material no Portal">
+  <label for="tr-share-url">Link do Portal para compartilhar</label>
+  <input id="tr-share-url" type="url" readonly value="{{ share_url }}" aria-label="Link de compartilhamento do Portal">
+  <button id="tr-share-copy" class="btn-pill" type="button">{{ ic('content_copy') }} Copiar link</button>
+  <small>Quem receber o link precisará entrar no Portal e ter acesso a {{ empresa_nome }}.</small>
+</section>
+<iframe class="tr-html-frame" title="{{ treinamento.titulo }}" src="{{ content_url }}" sandbox="allow-scripts allow-popups" referrerpolicy="no-referrer" loading="eager"></iframe>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  var input = document.getElementById('tr-share-url');
+  var button = document.getElementById('tr-share-copy');
+  if (!input || !button) return;
+  button.addEventListener('click', async function () {
+    try {
+      await navigator.clipboard.writeText(input.value);
+      button.innerHTML = 'Link copiado';
+    } catch (e) {
+      input.focus(); input.select(); input.setSelectionRange(0, input.value.length);
+      button.innerHTML = 'Selecione e copie o link';
+    }
+  });
+})();
+</script>
+{% endblock %}
