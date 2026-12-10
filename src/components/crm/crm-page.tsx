@@ -183,26 +183,30 @@ export function CrmPage() {
     async function initialize() {
       setLoading(true);
       setError(null);
+      try {
+        const result = await loadCrmScoped(scope);
+        if (!active) return;
 
-      const result = await loadCrmScoped(scope);
-
-      if (!active) return;
-
-      if (!result.ok) {
-        setError(
-          `${result.error.source}: ${result.error.message}`,
-        );
-
+        if (!result.ok) {
+          setError(`${result.error.source}: ${result.error.message}`);
+          setPipeline([]);
+          setOpportunities([]);
+          setTasks([]);
+        } else {
+          setPipeline(result.data.pipeline);
+          setOpportunities(result.data.opportunities);
+          setTasks(result.data.tasks);
+        }
+      } catch (err) {
+        if (!active) return;
+        console.error("Falha ao carregar Pipeline e tarefas", err);
+        setError("Não foi possível carregar oportunidades e tarefas. Tente novamente.");
         setPipeline([]);
         setOpportunities([]);
         setTasks([]);
-      } else {
-        setPipeline(result.data.pipeline);
-        setOpportunities(result.data.opportunities);
-        setTasks(result.data.tasks);
+      } finally {
+        if (active) setLoading(false);
       }
-
-      setLoading(false);
     }
 
     void initialize();
