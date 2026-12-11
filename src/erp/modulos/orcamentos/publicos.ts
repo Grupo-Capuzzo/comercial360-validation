@@ -303,23 +303,113 @@ export function registrar() {
     const lot = await q1("SELECT id, whatsapp_opt_in, whatsapp_opt_out_em FROM orc_pub_lotes WHERE token_hash = ?", [dHash(token)]);
     if (!lot) return jsonPrivado({ erro: "Link inválido ou expirado." }, 404);
     const solicitacoes = await q(
-      "SELECT id, obra, obra_outro, prazo_desejado, urgencia, kanban_status, etapa_publica, resposta_publicada_texto, resposta_publicada_em FROM orc_pub_solicitacoes WHERE lote_id = ? ORDER BY id",
+      "SELECT id, lote_id, empresa_slug, orcamento_id, obra, obra_outro, prazo_desejado, urgencia, kanban_status, etapa_publica, resposta_publicada_texto, resposta_publicada_em, cotacao_escolhida_id FROM orc_pub_solicitacoes WHERE lote_id = ? ORDER BY id",
       [lot.id]);
     const out = [];
     for (const s of solicitacoes) {
-      const [eventos, arquivos] = await Promise.all([
-        q("SELECT e.tipo, e.texto, e.criado_em FROM orc_pub_eventos e JOIN orc_pub_solicitacoes s ON s.id = e.solicitacao_id WHERE e.solicitacao_id = ? AND e.compartilhado = true AND (e.tipo = 'etapa' OR (e.tipo = 'nota' AND s.resposta_publicada_em IS NOT NULL AND e.criado_em <= s.resposta_publicada_em)) ORDER BY e.id", [s.id]),
-        s.resposta_publicada_em ? q("SELECT id, nome, tipo, tamanho FROM orc_pub_anexos WHERE solicitacao_id = ? AND compartilhado = true AND compartilhado_em IS NOT NULL AND compartilhado_em <= ? ORDER BY id", [s.id, s.resposta_publicada_em]) : Promise.resolve([]),
+      const [eventos, arquivos, cotacoes, comentarios, orcamento] = await Promise.all([
+        q("SELECT e.tipo, e.texto, e.criado_em FROM orc_pub_eventos e WHERE e.solicitacao_id = ? AND e.compartilhado = true AND (e.tipo = 'etapa' OR (e.tipo = 'nota' AND e.autor_id IS NOT NULL AND e.criado_em <= ?)) ORDER BY e.id", [s.id, s.resposta_publicada_em]),
+        s.resposta_publicada_em ? q("SELECT id, nome, tipo, tamanho FROM orc_pub_anexos WHERE solicitacao_id = ? AND cotacao_id IS NULL AND compartilhado = true AND compartilhado_em IS NOT NULL AND compartilhado_em <= ? ORDER BY id", [s.id, s.resposta_publicada_em]) : Promise.resolve([]),
+        s.orcamento_id ? q(
+          "SELECT c.id, c.valor, c.frete, c.obs, c.compartilhada_em, p.nome AS fornecedor_nome, " +
+          "(SELECT COUNT(*) FROM orc_cotacoes c2 WHERE c2.orcamento_id = c.orcamento_id AND c2.id <= c.id) AS numero FROM orc_cotacoes c " +
+          "JOIN financas_pessoas p ON p.id = c.pessoa_id AND p.empresa_slug = ? " +
+          "WHERE c.orcamento_id = ? AND c.compartilhada_em IS NOT NULL ORDER BY c.id",
+          [s.empresa_slug, s.orcamento_id]) : Promise.resolve([]),
+        q("SELECT texto, criado_em FROM orc_pub_eventos WHERE solicitacao_id = ? AND tipo = 'nota' AND autor_id IS NULL ORDER BY id", [s.id]),
+        s.orcamento_id ? q1("SELECT status FROM orc_orcamentos WHERE id = ? AND empresa_slug = ?", [s.orcamento_id, s.empresa_slug]) : Promise.resolve(null),
       ]);
+      const anexosCotacao = cotacoes.length ? await q(
+        "SELECT a.id, a.nome, a.tipo, a.tamanho, a.cotacao_id FROM orc_pub_anexos a " +
+        "JOIN orc_cotacoes c ON c.id = a.cotacao_id AND c.orcamento_id = ? " +
+        "JOIN financas_pessoas p ON p.id = c.pessoa_id AND p.empresa_slug = ? " +
+        "WHERE a.solicitacao_id = ? AND a.compartilhado = true AND a.compartilhado_em IS NOT NULL " +
+        "AND a.compartilhado_em <= c.compartilhada_em ORDER BY a.id",
+        [s.orcamento_id, s.empresa_slug, s.id]) : [];
+      const propostas = cotacoes.map((c: any) => ({
+        id: Number(c.id), numero: Number(c.numero), fornecedor: c.fornecedor_nome,
+        valor: d.moeda(Number(c.valor) + Number(c.frete)), comentario: c.obs || "",
+        arquivos: anexosCotacao.filter((a: any) => Number(a.cotacao_id) === Number(c.id))
+          .map((a: any) => ({ id: Number(a.id), nome: a.nome, tipo: a.tipo, tamanho: Number(a.tamanho) })),
+      }));
       out.push({
+        id: Number(s.id),
         obra: s.obra === "outro" ? s.obra_outro : EMPRESA_NOME[s.obra] || s.obra,
         prazo: dataBr(s.prazo_desejado), urgencia: URGENCIA_NOME[s.urgencia] || s.urgencia,
-        etapa: NOME_ETAPA[s.kanban_status] || ETAPA_NOME[s.etapa_publica] || "Entrada", eventos,
+        etapa: NOME_ETAPA[s.kanban_status] || ETAPA_NOME[s.etapa_publica] || "Entrada", eventos, propostas,
+        cotacao_escolhida_id: s.cotacao_escolhida_id ? Number(s.cotacao_escolhida_id) : null,
+        escolha_bloqueada: orcamento?.status === "lancado", comentarios,
         resposta: s.resposta_publicada_em ? s.resposta_publicada_texto : "",
         arquivos: arquivos.map((a: any) => ({ id: Number(a.id), nome: a.nome, tipo: a.tipo, tamanho: Number(a.tamanho) })),
       });
     }
     return jsonPrivado({ solicitacoes: out, whatsapp_ativo: Boolean(lot.whatsapp_opt_in && !lot.whatsapp_opt_out_em) });
+  });
+  post("orc_pub.escolher_proposta", "/orcamentos-publicos/acompanhar/escolher", async () => {
+    const token = String(request().json?.token || "");
+    const sid = Number(request().json?.solicitacao_id), cotacaoId = Number(request().json?.cotacao_id);
+    if (!/^[0-9a-f]{64}$/i.test(token) || !Number.isSafeInteger(sid) || !Number.isSafeInteger(cotacaoId)) return jsonPrivado({ erro: "Pedido ou link inválido." }, 400);
+    const lot = await q1("SELECT id FROM orc_pub_lotes WHERE token_hash = ?", [dHash(token)]);
+    const ref = lot ? await q1("SELECT orcamento_id FROM orc_pub_solicitacoes WHERE id = ? AND lote_id = ?", [sid, lot.id]) : null;
+    if (!lot || !ref?.orcamento_id) return jsonPrivado({ erro: "Não foi possível localizar este pedido." }, 404);
+    const c = await getConnection();
+    try {
+      const orc = (await c.execute("SELECT id, empresa_slug, status FROM orc_orcamentos WHERE id = ? FOR UPDATE", [ref.orcamento_id])).fetchone();
+      const s = (await c.execute("SELECT id, lote_id, empresa_slug, orcamento_id, kanban_status, cotacao_escolhida_id FROM orc_pub_solicitacoes WHERE id = ? AND lote_id = ? FOR UPDATE", [sid, lot.id])).fetchone();
+      if (!orc || !s || Number(s.orcamento_id) !== Number(orc.id) || s.empresa_slug !== orc.empresa_slug) {
+        await c.rollback();
+        return jsonPrivado({ erro: "Não foi possível localizar este pedido." }, 404);
+      }
+      if (orc.status === "lancado" || s.kanban_status === "lancado") {
+        await c.rollback();
+        return jsonPrivado({ erro: "A escolha foi bloqueada porque o pedido já foi lançado no contas a pagar." }, 409);
+      }
+      const quote = (await c.execute(
+        "SELECT c.id, c.pessoa_id, p.nome FROM orc_cotacoes c JOIN financas_pessoas p ON p.id = c.pessoa_id AND p.empresa_slug = ? " +
+        "WHERE c.id = ? AND c.orcamento_id = ? AND c.compartilhada_em IS NOT NULL",
+        [s.empresa_slug, cotacaoId, s.orcamento_id])).fetchone();
+      if (!quote) {
+        await c.rollback();
+        return jsonPrivado({ erro: "Esta proposta não está disponível para escolha." }, 404);
+      }
+      if (Number(s.cotacao_escolhida_id || 0) !== cotacaoId) {
+        const numero = Number((await c.execute("SELECT COUNT(*) AS n FROM orc_cotacoes WHERE orcamento_id = ? AND id <= ?", [s.orcamento_id, cotacaoId])).fetchone()?.n || 1);
+        await c.execute("UPDATE orc_pub_solicitacoes SET cotacao_escolhida_id = ?, kanban_status = 'aprovado', status_interno = 'preparando_resposta', etapa_publica = 'disponivel', atualizado_em = ? WHERE id = ?",
+          [cotacaoId, agora(), sid]);
+        await c.execute("UPDATE orc_orcamentos SET cotacao_vencedora_id = ?, status = 'aprovado', aprovado_em = ?, obs_aprovacao = ? WHERE id = ?",
+          [cotacaoId, agora(), "Escolha confirmada pelo solicitante no acompanhamento privado.", orc.id]);
+        await addEvent(c, sid, null, "etapa", `Proposta ${numero} escolhida: ${quote.nome}`, true);
+      }
+      await c.commit();
+      return jsonPrivado({ ok: true, mensagem: "Sua escolha foi registrada." });
+    } catch (e) {
+      await c.rollback();
+      throw e;
+    } finally { await c.close(); }
+  });
+  post("orc_pub.comentar_publicamente", "/orcamentos-publicos/acompanhar/comentar", async () => {
+    const token = String(request().json?.token || "");
+    const sid = Number(request().json?.solicitacao_id);
+    const texto = String(request().json?.texto || "").trim();
+    if (!/^[0-9a-f]{64}$/i.test(token) || !Number.isSafeInteger(sid) || !texto) return jsonPrivado({ erro: "Escreva uma mensagem para enviar." }, 400);
+    if (texto.length > 4000) return jsonPrivado({ erro: "A mensagem pode ter até 4.000 caracteres." }, 400);
+    const lot = await q1("SELECT id FROM orc_pub_lotes WHERE token_hash = ?", [dHash(token)]);
+    if (!lot) return jsonPrivado({ erro: "Link inválido ou expirado." }, 404);
+    const c = await getConnection();
+    try {
+      const s = (await c.execute("SELECT id, lote_id, orcamento_id FROM orc_pub_solicitacoes WHERE id = ? AND lote_id = ? FOR UPDATE", [sid, lot.id])).fetchone();
+      if (!s?.orcamento_id) { await c.rollback(); return jsonPrivado({ erro: "Não foi possível localizar este pedido." }, 404); }
+      const publicado = (await c.execute("SELECT 1 AS ok FROM orc_cotacoes WHERE orcamento_id = ? AND compartilhada_em IS NOT NULL LIMIT 1", [s.orcamento_id])).fetchone();
+      if (!publicado) { await c.rollback(); return jsonPrivado({ erro: "A equipe ainda não disponibilizou propostas para este pedido." }, 409); }
+      const limite = (await c.execute("SELECT COUNT(*) AS n FROM orc_pub_eventos WHERE solicitacao_id = ? AND autor_id IS NULL AND tipo = 'nota' AND criado_em >= ?", [sid, new Date(Date.now() - 60 * 60 * 1000).toISOString().slice(0, 19).replace("T", " ")])).fetchone();
+      if (Number(limite?.n || 0) >= 5) { await c.rollback(); return jsonPrivado({ erro: "Você enviou várias mensagens em pouco tempo. Tente novamente mais tarde." }, 429); }
+      await addEvent(c, sid, null, "nota", texto, true);
+      await c.commit();
+      return jsonPrivado({ ok: true, mensagem: "Mensagem enviada à equipe." });
+    } catch (e) {
+      await c.rollback();
+      throw e;
+    } finally { await c.close(); }
   });
   post("orc_pub.whatsapp_optout", "/orcamentos-publicos/acompanhar/whatsapp-optout", async () => {
     const token = String(request().json?.token || "");
@@ -338,7 +428,13 @@ export function registrar() {
     const lot = await q1("SELECT id FROM orc_pub_lotes WHERE token_hash = ?", [dHash(token)]);
     if (!lot) abort(404);
     const file = await q1(
-      "SELECT a.caminho, a.nome, a.tipo FROM orc_pub_anexos a JOIN orc_pub_solicitacoes s ON s.id = a.solicitacao_id WHERE a.id = ? AND a.compartilhado = true AND a.compartilhado_em IS NOT NULL AND a.compartilhado_em <= s.resposta_publicada_em AND s.lote_id = ? AND s.resposta_publicada_em IS NOT NULL",
+      "SELECT a.caminho, a.nome, a.tipo FROM orc_pub_anexos a " +
+      "JOIN orc_pub_solicitacoes s ON s.id = a.solicitacao_id " +
+      "LEFT JOIN orc_cotacoes c ON c.id = a.cotacao_id AND c.orcamento_id = s.orcamento_id " +
+      "LEFT JOIN financas_pessoas p ON p.id = c.pessoa_id AND p.empresa_slug = s.empresa_slug " +
+      "WHERE a.id = ? AND a.compartilhado = true AND a.compartilhado_em IS NOT NULL AND s.lote_id = ? AND " +
+      "((a.cotacao_id IS NULL AND s.resposta_publicada_em IS NOT NULL AND a.compartilhado_em <= s.resposta_publicada_em) OR " +
+      "(a.cotacao_id IS NOT NULL AND c.id IS NOT NULL AND p.id IS NOT NULL AND c.compartilhada_em IS NOT NULL AND a.compartilhado_em <= c.compartilhada_em))",
       [fileId, lot.id]);
     if (!file) abort(404);
     const bytes = await lerArquivo(file.caminho);
@@ -360,10 +456,20 @@ export function registrar() {
     const layout = await contextoFila(u);
     const s = await obterSolicitacao(sid);
     if (!(await podeVerSolicitacao(u, s))) abort(403);
-    const [arquivos, lot] = await Promise.all([
-      q("SELECT id, nome, tipo, tamanho, compartilhado, criado_em, autor_id FROM orc_pub_anexos WHERE solicitacao_id = ? ORDER BY id DESC", [sid]),
+    const [arquivos, lot, comentarios_cliente] = await Promise.all([
+      q("SELECT id, cotacao_id, nome, tipo, tamanho, compartilhado, criado_em, autor_id FROM orc_pub_anexos WHERE solicitacao_id = ? ORDER BY id DESC", [sid]),
       q1("SELECT contato_nome, contato_email, contato_telefone, whatsapp_opt_in, whatsapp_opt_in_em, whatsapp_opt_out_em FROM orc_pub_lotes WHERE id = ?", [s.lote_id]),
+      q("SELECT texto, criado_em FROM orc_pub_eventos WHERE solicitacao_id = ? AND tipo = 'nota' AND autor_id IS NULL ORDER BY id DESC LIMIT 50", [sid]),
     ]);
+    const empresasPermitidas = [];
+    for (const slug of EMPRESAS) {
+      if (u.admin || await portal.pode_ver_modulo(u, slug, "orcamentos")) empresasPermitidas.push(slug);
+    }
+    const [orcamento, cotacoes, fornecedores] = s.empresa_slug && s.orcamento_id ? await Promise.all([
+      q1("SELECT id, status, cotacao_vencedora_id, lancamento_ids FROM orc_orcamentos WHERE id = ? AND empresa_slug = ?", [s.orcamento_id, s.empresa_slug]),
+      q("SELECT c.*, p.nome AS fornecedor_nome, p.ativo AS fornecedor_ativo FROM orc_cotacoes c LEFT JOIN financas_pessoas p ON p.id = c.pessoa_id WHERE c.orcamento_id = ? ORDER BY c.id", [s.orcamento_id]),
+      q("SELECT id, nome FROM financas_pessoas WHERE empresa_slug = ? AND ativo = 1 AND tipo IN ('fornecedor', 'ambos') ORDER BY nome", [s.empresa_slug]),
+    ]) : [null, [], []];
     return render_template("orcamentos/solicitacao.html", {
       ...layout,
       s: {
@@ -373,6 +479,10 @@ export function registrar() {
       },
       arquivos_solicitante: arquivos.filter((a: any) => !a.autor_id),
       arquivos_proposta: arquivos.filter((a: any) => Boolean(a.autor_id)),
+      comentarios_cliente, empresas_permitidas: empresasPermitidas, empresas_nomes: EMPRESA_NOME, orcamento, cotacoes, fornecedores,
+      selecionada: s.cotacao_escolhida_id ? Number(s.cotacao_escolhida_id) : null,
+      selecao_bloqueada: orcamento?.status === "lancado",
+      proposta_moeda: d.moeda, proposta_valor_campo: d.valor_campo,
       urgencia_nome: URGENCIA_NOME,
     });
   });
@@ -393,6 +503,10 @@ export function registrar() {
     const slug = getForm("empresa_slug");
     const responsavel = request().form.get("responsavel_id", null, "int");
     if (!EMPRESAS.includes(slug) || (s.obra !== "outro" && slug !== s.obra)) abort(400, "Empresa inválida para esta obra.");
+    if (s.empresa_slug && s.empresa_slug !== slug) {
+      flash("A empresa desta solicitação já foi definida e não pode ser trocada depois do vínculo financeiro.", "erro");
+      return redirectDetalhe(sid);
+    }
     if (!u.admin && !(await portal.pode_ver_modulo(u, slug, "orcamentos"))) abort(403);
     await run("UPDATE orc_pub_solicitacoes SET empresa_slug = ?, responsavel_id = ?, atualizado_em = ? WHERE id = ?", [slug, responsavel || null, agora(), sid]);
     await run("INSERT INTO orc_pub_eventos (solicitacao_id, autor_id, tipo, texto, compartilhado, criado_em) VALUES (?, ?, 'interno', ?, false, ?)",
@@ -424,8 +538,24 @@ export function registrar() {
     };
     const c = await getConnection();
     try {
+      const orc = s.orcamento_id ? (await c.execute("SELECT id, status FROM orc_orcamentos WHERE id = ? FOR UPDATE", [s.orcamento_id])).fetchone() : null;
+      const atual = (await c.execute("SELECT id, orcamento_id, kanban_status, cotacao_escolhida_id FROM orc_pub_solicitacoes WHERE id = ? FOR UPDATE", [sid])).fetchone();
+      if (!atual || (s.orcamento_id && (!orc || Number(atual.orcamento_id) !== Number(orc.id)))) {
+        await c.rollback();
+        return jsonify({ ok: false, msg: "O orçamento vinculado não está disponível." });
+      }
+      if (orc?.status === "lancado" || atual.kanban_status === "lancado") {
+        await c.rollback();
+        return jsonify({ ok: false, msg: "Pedido já lançado no contas a pagar." });
+      }
+      if (status === "aprovado" && !atual.cotacao_escolhida_id) {
+        await c.rollback();
+        return jsonify({ ok: false, msg: "A aprovação depende da escolha do cliente pelo link privado." });
+      }
       await c.execute("UPDATE orc_pub_solicitacoes SET kanban_status = ?, status_interno = ?, etapa_publica = ?, atualizado_em = ? WHERE id = ?",
         [status, statusInterno[status] || "triagem", etapaPublicaDoKanban(status, Boolean(s.resposta_publicada_em)), agora(), sid]);
+      if (orc) await c.execute("UPDATE orc_orcamentos SET status = ?, aprovado_em = CASE WHEN ? = 'aprovado' THEN ? ELSE aprovado_em END, atualizado_em = ? WHERE id = ?",
+        [status, status, agora(), agora(), orc.id]);
       await addEvent(c, sid, u.id, "etapa", NOME_ETAPA[status] || status, true);
       await c.commit();
     } catch (e) {
@@ -481,6 +611,12 @@ export function registrar() {
     const u = exigirAcessoFila(); portal.checar_csrf();
     const s = await obterSolicitacao(sid);
     if (!(await podeVerSolicitacao(u, s))) abort(403);
+    const arquivo = await q1("SELECT cotacao_id FROM orc_pub_anexos WHERE id = ? AND solicitacao_id = ?", [aid, sid]);
+    if (!arquivo) abort(404);
+    if (arquivo.cotacao_id) {
+      flash("Arquivos de proposta só podem ser disponibilizados junto com a proposta correspondente.", "erro");
+      return redirectDetalhe(sid);
+    }
     const compartilhado = getForm("compartilhado") === "1";
     await run("UPDATE orc_pub_anexos SET compartilhado = ?, compartilhado_em = ? WHERE id = ? AND solicitacao_id = ?", [compartilhado, compartilhado ? agora() : null, aid, sid]);
     return redirectDetalhe(sid);
@@ -492,11 +628,25 @@ export function registrar() {
     if (!s.empresa_slug) abort(400, "Atribua a obra a uma empresa antes de vincular.");
     const oid = request().form.get("orcamento_id", null, "int");
     if (!u.admin && !(await portal.pode_ver_modulo(u, s.empresa_slug, "orcamentos"))) abort(403);
-    const orc = oid ? await q1("SELECT id FROM orc_orcamentos WHERE id = ? AND empresa_slug = ?", [oid, s.empresa_slug]) : null;
-    if (!orc) abort(404);
-    await run("UPDATE orc_pub_solicitacoes SET orcamento_id = ?, status_interno = 'cotando', atualizado_em = ? WHERE id = ?", [oid, agora(), sid]);
-    await run("INSERT INTO orc_pub_eventos (solicitacao_id, autor_id, tipo, texto, compartilhado, criado_em) VALUES (?, ?, 'interno', ?, false, ?)",
-      [sid, u.id, "Solicitação vinculada ao orçamento interno #" + oid + ".", agora()]);
+    if (!oid) abort(404);
+    const c = await getConnection();
+    try {
+      const orc = (await c.execute("SELECT id FROM orc_orcamentos WHERE id = ? AND empresa_slug = ? FOR UPDATE", [oid, s.empresa_slug])).fetchone();
+      const atual = (await c.execute("SELECT id, orcamento_id, kanban_status FROM orc_pub_solicitacoes WHERE id = ? FOR UPDATE", [sid])).fetchone();
+      if (!orc || !atual) { await c.rollback(); abort(404); }
+      if (atual.kanban_status === "lancado" || (atual.orcamento_id && Number(atual.orcamento_id) !== Number(oid))) {
+        await c.rollback();
+        flash("Este pedido já está vinculado a outro orçamento ou foi encerrado.", "erro");
+        return redirectDetalhe(sid);
+      }
+      await c.execute("UPDATE orc_pub_solicitacoes SET orcamento_id = ?, status_interno = 'cotando', atualizado_em = ? WHERE id = ?", [oid, agora(), sid]);
+      await c.execute("INSERT INTO orc_pub_eventos (solicitacao_id, autor_id, tipo, texto, compartilhado, criado_em) VALUES (?, ?, 'interno', ?, false, ?)",
+        [sid, u.id, "Solicitação vinculada ao orçamento interno #" + oid + ".", agora()]);
+      await c.commit();
+    } catch (e) {
+      await c.rollback();
+      throw e;
+    } finally { await c.close(); }
     return redirectDetalhe(sid);
   });
   post("orc_pub.criar_orcamento", "/orcamentos/solicitacoes/<int:sid>/criar-orcamento", async (sid: number) => {
@@ -505,7 +655,6 @@ export function registrar() {
     if (!(await podeVerSolicitacao(u, s))) abort(403);
     if (!s.empresa_slug) abort(400, "Atribua a solicitação a uma empresa antes de criar o orçamento.");
     if (!u.admin && !(await portal.pode_ver_modulo(u, s.empresa_slug, "orcamentos"))) abort(403);
-    if (s.orcamento_id) return redirectDetalhe(sid);
     await d.garantir_padroes(s.empresa_slug);
     const mats = Array.isArray(s.materiais) ? s.materiais.join(", ") : String(s.materiais || "");
     const floors = Array.isArray(s.andares) ? s.andares.join(", ") : String(s.andares || "");
@@ -524,6 +673,10 @@ export function registrar() {
     const responsavel = Number(s.responsavel_id || u.id);
     const c = await getConnection();
     try {
+      const atual = (await c.execute("SELECT id, empresa_slug, orcamento_id, kanban_status FROM orc_pub_solicitacoes WHERE id = ? FOR UPDATE", [sid])).fetchone();
+      if (!atual || atual.empresa_slug !== s.empresa_slug) { await c.rollback(); abort(404); }
+      if (atual.orcamento_id) { await c.commit(); return redirectDetalhe(sid); }
+      if (atual.kanban_status === "lancado") { await c.rollback(); flash("O pedido já foi encerrado.", "erro"); return redirectDetalhe(sid); }
       const inserted = await c.execute(
         "INSERT INTO orc_orcamentos (empresa_slug, titulo, descricao, tipo, prioridade, prazo, status, responsavel_id, criado_por, criado_em, atualizado_em) VALUES (?, ?, ?, 'Solicitação externa', ?, ?, 'entrada', ?, ?, ?, ?)",
         [s.empresa_slug, titulo, descricao, prioridade, s.prazo_desejado, responsavel, u.id, agora(), agora()]);
@@ -538,63 +691,212 @@ export function registrar() {
     } finally { await c.close(); }
     return redirectDetalhe(sid);
   });
-  post("orc_pub.publicar", "/orcamentos/solicitacoes/<int:sid>/publicar", async (sid: number) => {
+  post("orc_pub.salvar_proposta", "/orcamentos/solicitacoes/<int:sid>/propostas/salvar", async (sid: number) => {
     const u = exigirAcessoFila(); portal.checar_csrf();
     const s = await obterSolicitacao(sid);
     if (!(await podeVerSolicitacao(u, s))) abort(403);
-    const texto = getForm("resposta");
+    if (!s.empresa_slug || !s.orcamento_id) {
+      flash("Atribua a obra e crie o orçamento interno antes de cadastrar propostas.", "erro");
+      return redirectDetalhe(sid);
+    }
+    const fornecedorId = request().form.get("fornecedor_id", null, "int");
+    const valor = d.para_centavos(getForm("valor"));
+    const observacoes = getForm("condicoes");
+    const cotacaoId = request().form.get("cotacao_id", null, "int");
+    if (!fornecedorId || valor === null || valor <= 0) {
+      flash("Selecione um fornecedor cadastrado e informe um valor maior que zero.", "erro");
+      return redirectDetalhe(sid);
+    }
     const files = (request().files.get("arquivos") || []).filter((a: any) => a.filename && a.size > 0);
     const invalidos = files.filter((a: any) => !TIPOS_PROPOSTA[String(a.filename).split(".").pop()?.toLowerCase() || ""]);
+    const totalBytes = files.reduce((n: number, a: any) => n + a.size, 0);
     if (invalidos.length) {
       flash("Use arquivos PDF, Word (.doc/.docx) ou Excel (.xls/.xlsx).", "erro");
       return redirectDetalhe(sid);
     }
-    const totalArquivos = files.reduce((n: number, a: any) => n + a.size, 0);
-    if (files.some((a: any) => a.size > MAX_ARQUIVO) || totalArquivos > MAX_ENVIO_ARQUIVOS) {
-      flash("Cada arquivo pode ter até 15 MB e o envio até 48 MB no total.", "erro");
+    if (files.some((a: any) => a.size > MAX_ARQUIVO) || totalBytes > MAX_ENVIO_ARQUIVOS) {
+      flash("Cada arquivo pode ter até 15 MB e o conjunto enviado de uma vez até 48 MB.", "erro");
       return redirectDetalhe(sid);
     }
-    const idsArquivos: number[] = [];
-    for (const a of files) {
-      const path = "orcamentos-publicos/" + sid + "/" + randomUUID();
-      const ext = String(a.filename).split(".").pop()?.toLowerCase() || "";
-      const tipo = TIPOS_PROPOSTA[ext];
-      await salvarArquivo(path, a.read(), tipo);
-      const inserted = await run("INSERT INTO orc_pub_anexos (solicitacao_id, caminho, nome, tipo, tamanho, compartilhado, autor_id, criado_em) VALUES (?, ?, ?, ?, ?, false, ?, ?)",
-        [sid, path, String(a.filename).slice(0, 200), tipo, a.size, u.id, agora()]);
-      if (inserted.lastrowid) idsArquivos.push(Number(inserted.lastrowid));
-    }
-    if (!texto && !files.length) {
-      flash("Escreva os detalhes ou anexe uma proposta antes de liberar a resposta.", "erro");
-      return redirectDetalhe(sid);
-    }
-    const lote = await q1("SELECT l.id, l.contato_telefone, l.contato_email, l.whatsapp_opt_in, l.whatsapp_opt_out_em FROM orc_pub_solicitacoes s JOIN orc_pub_lotes l ON l.id = s.lote_id WHERE s.id = ?", [sid]);
-    if (!lote) abort(404);
+    const anexos = files.map((a: any) => ({
+      nome: String(a.filename).slice(0, 200),
+      tipo: TIPOS_PROPOSTA[String(a.filename).split(".").pop()?.toLowerCase() || ""],
+      bytes: Buffer.from(a.read()),
+    }));
     const c = await getConnection();
-    const publicadoEm = agora();
     try {
-      const publication = await c.execute("INSERT INTO orc_pub_eventos (solicitacao_id, autor_id, tipo, texto, compartilhado, criado_em) VALUES (?, ?, 'publicacao', 'Resposta disponibilizada.', false, ?)",
-        [sid, u.id, publicadoEm]);
-      const eventId = Number(publication.lastrowid);
-      await c.execute("UPDATE orc_pub_solicitacoes SET resposta_publicada_texto = ?, resposta_publicada_em = ?, etapa_publica = ?, status_interno = 'preparando_resposta', atualizado_em = ? WHERE id = ?",
-        [texto, publicadoEm, etapaPublicaDoKanban(String(s.kanban_status || "entrada"), true), publicadoEm, sid]);
-      if (idsArquivos.length) {
-        await c.execute(
-          "UPDATE orc_pub_anexos SET compartilhado = true, compartilhado_em = ? WHERE solicitacao_id = ? AND id IN (" + idsArquivos.map(() => "?").join(",") + ")",
-          [publicadoEm, sid, ...idsArquivos]);
+      const orc = (await c.execute("SELECT id, status FROM orc_orcamentos WHERE id = ? AND empresa_slug = ? FOR UPDATE", [s.orcamento_id, s.empresa_slug])).fetchone();
+      const atual = (await c.execute("SELECT id, empresa_slug, orcamento_id, kanban_status, cotacao_escolhida_id FROM orc_pub_solicitacoes WHERE id = ? FOR UPDATE", [sid])).fetchone();
+      if (!orc || !atual || atual.orcamento_id !== Number(s.orcamento_id) || atual.empresa_slug !== s.empresa_slug) {
+        await c.rollback();
+        flash("O orçamento vinculado não está disponível para esta solicitação.", "erro");
+        return redirectDetalhe(sid);
       }
-      if (texto) await c.execute("INSERT INTO orc_pub_eventos (solicitacao_id, autor_id, tipo, texto, compartilhado, criado_em) VALUES (?, ?, 'nota', ?, true, ?)",
-        [sid, u.id, texto, publicadoEm]);
-      await c.execute("INSERT INTO orc_pub_eventos (solicitacao_id, autor_id, tipo, texto, compartilhado, criado_em) VALUES (?, ?, 'etapa', 'Propostas disponibilizadas', true, ?)",
-        [sid, u.id, publicadoEm]);
-      if (lote.whatsapp_opt_in && !lote.whatsapp_opt_out_em) await enqueue(c, Number(lote.id), sid, "whatsapp", "resposta", lote.contato_telefone, "publicacao:" + eventId + ":whatsapp");
-      await enqueue(c, Number(lote.id), sid, "email", "resposta", lote.contato_email, "publicacao:" + eventId + ":email");
+      if (orc.status === "lancado" || atual.kanban_status === "lancado") {
+        await c.rollback();
+        flash("Este pedido já foi lançado no contas a pagar; as propostas estão bloqueadas.", "erro");
+        return redirectDetalhe(sid);
+      }
+      if (atual.cotacao_escolhida_id) {
+        await c.rollback();
+        flash("O cliente já escolheu uma proposta. Peça que ele altere a escolha pelo link antes de editar as opções.", "erro");
+        return redirectDetalhe(sid);
+      }
+      const fornecedor = (await c.execute(
+        "SELECT id FROM financas_pessoas WHERE id = ? AND empresa_slug = ? AND ativo = 1 AND tipo IN ('fornecedor', 'ambos')",
+        [fornecedorId, s.empresa_slug])).fetchone();
+      if (!fornecedor) {
+        await c.rollback();
+        flash("O fornecedor não está ativo no cadastro financeiro desta obra.", "erro");
+        return redirectDetalhe(sid);
+      }
+      const total = Number((await c.execute("SELECT COUNT(*) AS n FROM orc_cotacoes WHERE orcamento_id = ?", [s.orcamento_id])).fetchone()?.n || 0);
+      let id = Number(cotacaoId || 0);
+      if (id) {
+        const existente = (await c.execute("SELECT id, compartilhada_em FROM orc_cotacoes WHERE id = ? AND orcamento_id = ?", [id, s.orcamento_id])).fetchone();
+        if (!existente) {
+          await c.rollback();
+          flash("A proposta selecionada não pertence a este pedido.", "erro");
+          return redirectDetalhe(sid);
+        }
+        await c.execute("UPDATE orc_cotacoes SET pessoa_id = ?, valor = ?, frete = 0, obs = ?, compartilhada_em = NULL WHERE id = ? AND orcamento_id = ?",
+          [fornecedorId, valor, observacoes, id, s.orcamento_id]);
+        await c.execute("UPDATE orc_pub_anexos SET compartilhado = false, compartilhado_em = NULL WHERE solicitacao_id = ? AND cotacao_id = ?", [sid, id]);
+      } else {
+        if (total >= 4) {
+          await c.rollback();
+          flash("Cada pedido pode ter até quatro propostas. Edite uma existente para substituir os dados.", "erro");
+          return redirectDetalhe(sid);
+        }
+        const inserted = await c.execute(
+          "INSERT INTO orc_cotacoes (orcamento_id, pessoa_id, valor, frete, prazo_entrega, validade, forma_pagamento, parcelas, primeiro_venc, intervalo_dias, obs, criado_por, criado_em, compartilhada_em) " +
+          "VALUES (?, ?, ?, 0, '', '', '', 1, '', 30, ?, ?, ?, NULL)",
+          [s.orcamento_id, fornecedorId, valor, observacoes, u.id, agora()]);
+        id = Number(inserted.lastrowid);
+      }
+      for (const a of anexos) {
+        const path = "orcamentos-publicos/" + sid + "/propostas/" + randomUUID();
+        await c.execute("INSERT INTO erp_arquivos (caminho, conteudo, tipo, tamanho) VALUES (?, ?, ?, ?)", [path, a.bytes, a.tipo, a.bytes.length]);
+        await c.execute(
+          "INSERT INTO orc_pub_anexos (solicitacao_id, cotacao_id, caminho, nome, tipo, tamanho, compartilhado, criado_em) VALUES (?, ?, ?, ?, ?, ?, false, ?)",
+          [sid, id, path, a.nome, a.tipo, a.bytes.length, agora()]);
+      }
+      await c.commit();
+      flash("Proposta salva. Ela só ficará visível ao cliente depois de ser disponibilizada.", "ok");
+    } catch (e) {
+      await c.rollback();
+      throw e;
+    } finally { await c.close(); }
+    return redirectDetalhe(sid);
+  });
+  post("orc_pub.remover_arquivo_proposta", "/orcamentos/solicitacoes/<int:sid>/propostas/<int:cid>/arquivo/<int:aid>/remover", async (sid: number, cid: number, aid: number) => {
+    const u = exigirAcessoFila(); portal.checar_csrf();
+    const s = await obterSolicitacao(sid);
+    if (!(await podeVerSolicitacao(u, s))) abort(403);
+    if (!s.empresa_slug || !s.orcamento_id || (!u.admin && !(await portal.pode_ver_modulo(u, s.empresa_slug, "orcamentos")))) abort(403);
+    const c = await getConnection();
+    let estavaPublicado = false;
+    try {
+      const orc = (await c.execute("SELECT id, status FROM orc_orcamentos WHERE id = ? AND empresa_slug = ? FOR UPDATE", [s.orcamento_id, s.empresa_slug])).fetchone();
+      const atual = (await c.execute("SELECT id, orcamento_id, kanban_status, cotacao_escolhida_id FROM orc_pub_solicitacoes WHERE id = ? FOR UPDATE", [sid])).fetchone();
+      const cotacao = (await c.execute("SELECT id, compartilhada_em FROM orc_cotacoes WHERE id = ? AND orcamento_id = ?", [cid, s.orcamento_id])).fetchone();
+      const arquivo = (await c.execute("SELECT caminho FROM orc_pub_anexos WHERE id = ? AND solicitacao_id = ? AND cotacao_id = ?", [aid, sid, cid])).fetchone();
+      if (!orc || !atual || !cotacao || !arquivo || Number(atual.orcamento_id) !== Number(orc.id)) {
+        await c.rollback();
+        abort(404);
+      }
+      if (orc.status === "lancado" || atual.kanban_status === "lancado" || Number(atual.cotacao_escolhida_id || 0) === cid) {
+        await c.rollback();
+        flash("Não é possível remover anexos depois que a proposta foi escolhida ou lançada.", "erro");
+        return redirectDetalhe(sid);
+      }
+      estavaPublicado = Boolean(cotacao.compartilhada_em);
+      if (estavaPublicado) {
+        await c.execute("UPDATE orc_cotacoes SET compartilhada_em = NULL WHERE id = ?", [cid]);
+        await c.execute("UPDATE orc_pub_anexos SET compartilhado = false, compartilhado_em = NULL WHERE solicitacao_id = ? AND cotacao_id = ?", [sid, cid]);
+      }
+      await c.execute("DELETE FROM erp_arquivos WHERE caminho = ?", [arquivo.caminho]);
       await c.commit();
     } catch (e) {
       await c.rollback();
       throw e;
     } finally { await c.close(); }
-    agendarFila();
+    flash(estavaPublicado ? "Arquivo removido. A proposta foi retirada do acompanhamento e precisa ser disponibilizada novamente." : "Arquivo removido da proposta.", "ok");
+    return redirectDetalhe(sid);
+  });
+  post("orc_pub.publicar", "/orcamentos/solicitacoes/<int:sid>/publicar", async (sid: number) => {
+    const u = exigirAcessoFila(); portal.checar_csrf();
+    const s = await obterSolicitacao(sid);
+    if (!(await podeVerSolicitacao(u, s))) abort(403);
+    const texto = getForm("resposta");
+    const ids = Array.from(new Set(request().form.getlist("proposta_ids").map((x: any) => Number(x)).filter((x: number) => Number.isSafeInteger(x) && x > 0)));
+    if (ids.length > 4) {
+      flash("Selecione no máximo quatro propostas por pedido.", "erro");
+      return redirectDetalhe(sid);
+    }
+    if (!s.empresa_slug || !s.orcamento_id || (!ids.length && !texto)) {
+      flash("Crie o orçamento interno e selecione ao menos uma proposta para disponibilizar ao cliente.", "erro");
+      return redirectDetalhe(sid);
+    }
+    const c = await getConnection();
+    let enviarAviso = false;
+    const publicadoEm = agora();
+    try {
+      const orc = (await c.execute("SELECT id, status FROM orc_orcamentos WHERE id = ? AND empresa_slug = ? FOR UPDATE", [s.orcamento_id, s.empresa_slug])).fetchone();
+      const atual = (await c.execute("SELECT id, lote_id, orcamento_id, kanban_status, cotacao_escolhida_id FROM orc_pub_solicitacoes WHERE id = ? FOR UPDATE", [sid])).fetchone();
+      if (!orc || !atual || atual.lote_id !== Number(s.lote_id) || atual.orcamento_id !== Number(s.orcamento_id)) {
+        await c.rollback();
+        flash("O orçamento vinculado não está disponível para publicação.", "erro");
+        return redirectDetalhe(sid);
+      }
+      if (orc.status === "lancado" || atual.kanban_status === "lancado" || atual.cotacao_escolhida_id) {
+        await c.rollback();
+        flash("Este pedido já foi escolhido ou lançado; não é possível alterar as propostas publicadas.", "erro");
+        return redirectDetalhe(sid);
+      }
+      const drafts = ids.length ? (await c.execute(
+        "SELECT c.id FROM orc_cotacoes c JOIN financas_pessoas p ON p.id = c.pessoa_id AND p.empresa_slug = ? " +
+        "WHERE c.orcamento_id = ? AND c.valor > 0 AND c.compartilhada_em IS NULL AND c.id IN (" + ids.map(() => "?").join(",") + ")",
+        [s.empresa_slug, s.orcamento_id, ...ids])).rows : [];
+      if (ids.length && drafts.length !== ids.length) {
+        await c.rollback();
+        flash("Uma das propostas não existe neste pedido ou já foi disponibilizada.", "erro");
+        return redirectDetalhe(sid);
+      }
+      if (!ids.length && texto === String(s.resposta_publicada_texto || "")) {
+        await c.rollback();
+        flash("Selecione uma nova proposta ou escreva uma atualização para o cliente.", "erro");
+        return redirectDetalhe(sid);
+      }
+      const lote = (await c.execute("SELECT id, contato_telefone, contato_email, whatsapp_opt_in, whatsapp_opt_out_em FROM orc_pub_lotes WHERE id = ?", [s.lote_id])).fetchone();
+      if (!lote) { await c.rollback(); abort(404); }
+      for (const id of ids) {
+        await c.execute(
+          "UPDATE orc_cotacoes SET compartilhada_em = ? WHERE id = ? AND orcamento_id = ?",
+          [publicadoEm, id, s.orcamento_id]);
+        await c.execute(
+          "UPDATE orc_pub_anexos SET compartilhado = true, compartilhado_em = ? WHERE solicitacao_id = ? AND cotacao_id = ?",
+          [publicadoEm, sid, id]);
+      }
+      const event = await c.execute("INSERT INTO orc_pub_eventos (solicitacao_id, autor_id, tipo, texto, compartilhado, criado_em) VALUES (?, ?, 'publicacao', 'Propostas disponibilizadas.', false, ?)",
+        [sid, u.id, publicadoEm]);
+      const eventId = Number(event.lastrowid);
+      await c.execute("UPDATE orc_pub_solicitacoes SET resposta_publicada_texto = ?, resposta_publicada_em = ?, etapa_publica = ?, status_interno = 'preparando_resposta', atualizado_em = ? WHERE id = ?",
+        [texto, publicadoEm, etapaPublicaDoKanban(String(atual.kanban_status || "entrada"), true), publicadoEm, sid]);
+      if (texto && texto !== String(s.resposta_publicada_texto || "")) await c.execute(
+        "INSERT INTO orc_pub_eventos (solicitacao_id, autor_id, tipo, texto, compartilhado, criado_em) VALUES (?, ?, 'nota', ?, true, ?)",
+        [sid, u.id, texto, publicadoEm]);
+      await addEvent(c, sid, u.id, "etapa", ids.length ? "Novas propostas disponibilizadas" : "Atualização da resposta", true);
+      if (lote.whatsapp_opt_in && !lote.whatsapp_opt_out_em) await enqueue(c, Number(lote.id), sid, "whatsapp", "resposta", lote.contato_telefone, "publicacao:" + eventId + ":whatsapp");
+      await enqueue(c, Number(lote.id), sid, "email", "resposta", lote.contato_email, "publicacao:" + eventId + ":email");
+      enviarAviso = true;
+      await c.commit();
+    } catch (e) {
+      await c.rollback();
+      throw e;
+    } finally { await c.close(); }
+    if (enviarAviso) agendarFila();
+    if (enviarAviso) flash("Propostas disponibilizadas; o aviso ao cliente foi colocado na fila.", "ok");
     return redirectDetalhe(sid);
   });
   post("orc_pub.processar", "/orcamentos-publicos/worker", async () => {

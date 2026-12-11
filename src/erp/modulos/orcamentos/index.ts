@@ -481,6 +481,8 @@ export function registrar() {
     if (!NOME_ETAPA[novo] && novo !== "cancelado") return erro("Etapa inválida.");
     if (o.status === "lancado") return erro("Este orçamento já foi lançado no contas a pagar.");
     if (novo === "lancado") return erro("Use “Gerar contas a pagar” dentro do orçamento para lançar.");
+    const pedidoExterno = await q1("SELECT cotacao_escolhida_id FROM orc_pub_solicitacoes WHERE orcamento_id = ?", [oid]);
+    if (pedidoExterno && novo === "aprovado" && !pedidoExterno.cotacao_escolhida_id) return erro("O cliente precisa escolher uma proposta pelo link antes da aprovação.");
     if (novo === "aprovado" && !o.cotacao_vencedora_id) return erro("Escolha a cotação vencedora antes de aprovar.");
     await run("UPDATE orc_orcamentos SET status = ?, aprovado_em = CASE WHEN ? = 'aprovado' THEN ? ELSE aprovado_em END WHERE id = ?", [novo, novo, agora(), oid]);
     await historico(oid, `Etapa: ${NOME_ETAPA[o.status] ?? o.status} → ${NOME_ETAPA[novo] ?? "Cancelado"}`);
@@ -496,6 +498,10 @@ export function registrar() {
     const f = request().form;
     const volta = url_for("orcamentos.ver", { slug, oid }) + "#cotacoes";
     if (o.status === "lancado") { flash("Orçamento já lançado: não dá para alterar as cotações.", "erro"); return redirect(volta); }
+    if (await q1("SELECT 1 AS x FROM orc_pub_solicitacoes WHERE orcamento_id = ?", [oid])) {
+      flash("Este orçamento pertence a uma solicitação externa. Gerencie as propostas no detalhe do pedido para preservar o que o cliente vê.", "erro");
+      return redirect(volta);
+    }
     let pid: number | null = null;
     try {
       pid = f.get("pessoa_id") === "novo" ? await salvar_fornecedor(slug, f) : await q1("SELECT id FROM financas_pessoas WHERE id = ? AND empresa_slug = ?", [f.get("pessoa_id", null, "int"), slug]).then((r) => r?.id ?? null);
@@ -535,6 +541,10 @@ export function registrar() {
     const volta = url_for("orcamentos.ver", { slug, oid }) + "#cotacoes";
     if (!c) abort(404);
     if (o.status === "lancado") { flash("Orçamento já lançado no contas a pagar.", "erro"); return redirect(volta); }
+    if (await q1("SELECT 1 AS x FROM orc_pub_solicitacoes WHERE orcamento_id = ?", [oid])) {
+      flash("A escolha de proposta de um pedido externo deve ser registrada pelo cliente no link privado.", "erro");
+      return redirect(volta);
+    }
     if (acao === "excluir") {
       await run("DELETE FROM orc_anexos WHERE cotacao_id = ?", [cid]);
       await run("DELETE FROM orc_cotacoes WHERE id = ?", [cid]);
@@ -555,35 +565,82 @@ export function registrar() {
   post("orcamentos.lancar", "/orcamentos/<slug>/<int:oid>/lancar", async (slug: string, oid: number) => {
     await empresa(slug);
     csrf();
-    const o = await orc_ou_404(slug, oid);
     const volta = url_for("orcamentos.ver", { slug, oid }) + "#lancar";
-    if (o.status === "lancado") { flash("Este orçamento já foi lançado.", "erro"); return redirect(volta); }
-    const c = o.cotacao_vencedora_id ? await q1("SELECT * FROM orc_cotacoes WHERE id = ? AND orcamento_id = ?", [o.cotacao_vencedora_id, oid]) : null;
-    if (!c) { flash("Escolha a cotação vencedora antes.", "erro"); return redirect(volta); }
     const f = request().form;
     const n = Math.max(1, Math.min(120, f.get("parcelas", 1, "int") || 1));
     const intervalo = Math.max(1, Math.min(365, f.get("intervalo_dias", 30, "int") || 30));
     const primeiro = d.data_valida(f.get("primeiro_venc"), "");
     if (!primeiro) { flash("Informe o vencimento da 1ª parcela.", "erro"); return redirect(volta); }
-    const total = d.para_centavos(f.get("valor")) || (Number(c.valor) + Number(c.frete));
-    const cat = await q1("SELECT id FROM financas_categorias WHERE id = ? AND empresa_slug = ? AND tipo = 'despesa'", [f.get("categoria_id", null, "int"), slug]);
-    const centro = await q1("SELECT id FROM financas_centros WHERE id = ? AND empresa_slug = ?", [f.get("centro_id", null, "int"), slug]);
-    const conta = await q1("SELECT id FROM financas_contas WHERE id = ? AND empresa_slug = ?", [f.get("conta_id", null, "int"), slug]);
-    const desc = corta((f.get("descricao") || `Orçamento #${oid} — ${o.titulo}`).trim(), 200);
-    const base = Math.floor(total / n);
-    const grupo = n > 1 ? `orc${oid}` : "";
-    const ids: number[] = [];
-    const a = d.agora_iso();
-    for (let i = 0; i < n; i++) {
-      const venc = intervalo === 30 ? d.somar_meses(primeiro, i).isoformat() : PyDate.fromisoformat(primeiro).addDays(intervalo * i).isoformat();
-      const valor = base + (i === 0 ? total - base * n : 0);
-      ids.push((await run("INSERT INTO financas_lancamentos (empresa_slug, tipo, descricao, pessoa_id, categoria_id, centro_id, conta_id, valor, competencia, vencimento, previsao, " +
-        "forma_pagamento, documento, obs, parcela, parcelas, grupo, criado_por, criado_em, atualizado_em) VALUES (?, 'pagar', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      [slug, n > 1 ? `${desc} (${i + 1}/${n})` : desc, c.pessoa_id, cat?.id ?? null, centro?.id ?? null, conta?.id ?? null, valor, venc, venc, venc,
-        c.forma_pagamento || "", `ORC-${oid}`, `Gerado pelo orçamento #${oid} (cotação aprovada).`, i + 1, n, grupo, u().id, a, a])).lastrowid!);
-    }
-    await run("UPDATE orc_orcamentos SET status = 'lancado', lancado_em = ?, lancamento_ids = ? WHERE id = ?", [agora(), ids.join(","), oid]);
-    await historico(oid, `Lançado no contas a pagar: ${n} parcela(s), total ${d.moeda(total)}`);
+    const tx = await getConnection();
+    let total = 0;
+    try {
+      const o = (await tx.execute("SELECT * FROM orc_orcamentos WHERE id = ? AND empresa_slug = ? FOR UPDATE", [oid, slug])).fetchone();
+      if (!o) { await tx.rollback(); abort(404); }
+      if (o.status === "lancado") {
+        await tx.rollback();
+        flash("Este orçamento já foi lançado.", "erro");
+        return redirect(volta);
+      }
+      if (o.status !== "aprovado") {
+        await tx.rollback();
+        flash("O orçamento precisa estar na etapa Aprovado antes de gerar o contas a pagar.", "erro");
+        return redirect(volta);
+      }
+      const pedidoExterno = (await tx.execute("SELECT id, cotacao_escolhida_id FROM orc_pub_solicitacoes WHERE orcamento_id = ? FOR UPDATE", [oid])).fetchone();
+      if (pedidoExterno && (!pedidoExterno.cotacao_escolhida_id || Number(pedidoExterno.cotacao_escolhida_id) !== Number(o.cotacao_vencedora_id))) {
+        await tx.rollback();
+        flash("A cotação precisa ser a escolhida pelo cliente no link de acompanhamento.", "erro");
+        return redirect(volta);
+      }
+      const quote = o.cotacao_vencedora_id ? (await tx.execute("SELECT * FROM orc_cotacoes WHERE id = ? AND orcamento_id = ?", [o.cotacao_vencedora_id, oid])).fetchone() : null;
+      if (!quote) {
+        await tx.rollback();
+        flash("Escolha a cotação vencedora antes.", "erro");
+        return redirect(volta);
+      }
+      const fornecedor = (await tx.execute("SELECT id FROM financas_pessoas WHERE id = ? AND empresa_slug = ?", [quote.pessoa_id, slug])).fetchone();
+      if (!fornecedor) {
+        await tx.rollback();
+        flash("O fornecedor da cotação não está cadastrado para esta obra.", "erro");
+        return redirect(volta);
+      }
+      total = d.para_centavos(f.get("valor")) || (Number(quote.valor) + Number(quote.frete));
+      if (total <= 0) {
+        await tx.rollback();
+        flash("O valor do lançamento precisa ser maior que zero.", "erro");
+        return redirect(volta);
+      }
+      const cat = (await tx.execute("SELECT id FROM financas_categorias WHERE id = ? AND empresa_slug = ? AND tipo = 'despesa'", [f.get("categoria_id", null, "int"), slug])).fetchone();
+      const centro = (await tx.execute("SELECT id FROM financas_centros WHERE id = ? AND empresa_slug = ?", [f.get("centro_id", null, "int"), slug])).fetchone();
+      const conta = (await tx.execute("SELECT id FROM financas_contas WHERE id = ? AND empresa_slug = ?", [f.get("conta_id", null, "int"), slug])).fetchone();
+      const desc = corta((f.get("descricao") || `Orçamento #${oid} — ${o.titulo}`).trim(), 200);
+      const base = Math.floor(total / n);
+      const grupo = n > 1 ? `orc${oid}` : "";
+      const ids: number[] = [];
+      const a = d.agora_iso();
+      for (let i = 0; i < n; i++) {
+        const venc = intervalo === 30 ? d.somar_meses(primeiro, i).isoformat() : PyDate.fromisoformat(primeiro).addDays(intervalo * i).isoformat();
+        const valor = base + (i === 0 ? total - base * n : 0);
+        const inserted = await tx.execute(
+          "INSERT INTO financas_lancamentos (empresa_slug, tipo, descricao, pessoa_id, categoria_id, centro_id, conta_id, valor, competencia, vencimento, previsao, " +
+          "forma_pagamento, documento, obs, parcela, parcelas, grupo, criado_por, criado_em, atualizado_em) VALUES (?, 'pagar', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          [slug, n > 1 ? `${desc} (${i + 1}/${n})` : desc, quote.pessoa_id, cat?.id ?? null, centro?.id ?? null, conta?.id ?? null, valor, venc, venc, venc,
+            quote.forma_pagamento || "", `ORC-${oid}`, `Gerado pelo orçamento #${oid} (cotação aprovada).`, i + 1, n, grupo, u().id, a, a]);
+        if (inserted.lastrowid) ids.push(Number(inserted.lastrowid));
+      }
+      await tx.execute("UPDATE orc_orcamentos SET status = 'lancado', lancado_em = ?, lancamento_ids = ?, atualizado_em = ? WHERE id = ?", [agora(), ids.join(","), agora(), oid]);
+      await tx.execute("INSERT INTO orc_historico (orcamento_id, usuario_id, texto, criado_em) VALUES (?, ?, ?, ?)",
+        [oid, u().id, corta(`Lançado no contas a pagar: ${n} parcela(s), total ${d.moeda(total)}`, 2000), agora()]);
+      if (pedidoExterno) {
+        await tx.execute("UPDATE orc_pub_solicitacoes SET kanban_status = 'lancado', status_interno = 'encerrado', etapa_publica = 'encerrado', atualizado_em = ? WHERE id = ?", [agora(), pedidoExterno.id]);
+        await tx.execute("INSERT INTO orc_pub_eventos (solicitacao_id, autor_id, tipo, texto, compartilhado, criado_em) VALUES (?, ?, 'etapa', 'Lançado no contas a pagar', true, ?)",
+          [pedidoExterno.id, u().id, agora()]);
+      }
+      await tx.commit();
+    } catch (e) {
+      await tx.rollback();
+      throw e;
+    } finally { await tx.close(); }
     flash(`Contas a pagar gerado: ${n} parcela(s) de ${d.moeda(total)} no total.`, "ok");
     return redirect(url_for("orcamentos.ver", { slug, oid }));
   });

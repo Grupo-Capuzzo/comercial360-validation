@@ -143,3 +143,44 @@ test("migração cria os dados do formulário interno e o arquivamento reversív
     await db.close();
   }
 });
+
+test("migração liga propostas públicas ao cadastro financeiro e isola cada pedido", async () => {
+  const sql = await readFile(new URL("../supabase/migrations/20261210185405_orcamento_propostas_fornecedores.sql", import.meta.url), "utf8");
+  const db = new PGlite();
+  try {
+    await db.exec("CREATE SCHEMA erp");
+    await db.exec("CREATE TABLE erp.orc_cotacoes (id INTEGER PRIMARY KEY, orcamento_id INTEGER NOT NULL)");
+    await db.exec("CREATE TABLE erp.orc_pub_solicitacoes (id BIGINT PRIMARY KEY, orcamento_id INTEGER)");
+    await db.exec("CREATE TABLE erp.orc_pub_anexos (id BIGINT PRIMARY KEY)");
+    await db.exec(sql);
+    const quoteColumns = await db.query("SELECT column_name FROM information_schema.columns WHERE table_schema = 'erp' AND table_name = 'orc_cotacoes'");
+    const requestColumns = await db.query("SELECT column_name FROM information_schema.columns WHERE table_schema = 'erp' AND table_name = 'orc_pub_solicitacoes'");
+    const fileColumns = await db.query("SELECT column_name FROM information_schema.columns WHERE table_schema = 'erp' AND table_name = 'orc_pub_anexos'");
+    assert.ok(quoteColumns.rows.some((row) => row.column_name === "compartilhada_em"));
+    assert.ok(requestColumns.rows.some((row) => row.column_name === "cotacao_escolhida_id"));
+    assert.ok(fileColumns.rows.some((row) => row.column_name === "cotacao_id"));
+    await db.exec("INSERT INTO erp.orc_cotacoes (id, orcamento_id) VALUES (11, 101)");
+    await db.exec("INSERT INTO erp.orc_pub_solicitacoes (id, orcamento_id, cotacao_escolhida_id) VALUES (1, 101, 11), (2, NULL, NULL)");
+    await assert.rejects(db.exec("INSERT INTO erp.orc_pub_solicitacoes (id, orcamento_id) VALUES (3, 101)"));
+    await assert.rejects(db.exec("INSERT INTO erp.orc_pub_solicitacoes (id, orcamento_id, cotacao_escolhida_id) VALUES (4, 101, 999)"));
+    await assert.rejects(db.exec("INSERT INTO erp.orc_pub_anexos (id, cotacao_id) VALUES (5, 999)"));
+  } finally {
+    await db.close();
+  }
+});
+
+test("propostas externas preservam fornecedores, arquivos e seleção no link privado", async () => {
+  const detail = await readFile(new URL("../src/erp/templates/orcamentos/solicitacao.html", import.meta.url), "utf8");
+  const tracking = await readFile(new URL("../src/erp/templates/orcamentos/publico/acompanhar.html", import.meta.url), "utf8");
+  const source = await readFile(new URL("../src/erp/modulos/orcamentos/publicos.ts", import.meta.url), "utf8");
+  const budgets = await readFile(new URL("../src/erp/modulos/orcamentos/index.ts", import.meta.url), "utf8");
+  assert.match(detail, /cotacoes\|length < 4/);
+  assert.match(detail, /financas\.cad_pessoas/);
+  assert.match(detail, /name="proposta_ids"/);
+  assert.match(tracking, /Escolher este orçamento/);
+  assert.match(tracking, /api\+'\/comentar'/);
+  assert.match(source, /JOIN financas_pessoas p ON p\.id = c\.pessoa_id AND p\.empresa_slug = \?/);
+  assert.match(source, /cotacao_id = \?/);
+  assert.match(budgets, /cotacao_escolhida_id/);
+  assert.match(budgets, /SELECT \* FROM orc_orcamentos WHERE id = \? AND empresa_slug = \? FOR UPDATE/);
+});
