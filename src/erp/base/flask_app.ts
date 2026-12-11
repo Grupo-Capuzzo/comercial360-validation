@@ -22,6 +22,7 @@ import {
 import * as bkp from "./backup";
 import * as rep from "./reports";
 import * as gmail from "./gmail_integration";
+import * as googleCalendar from "./google_calendar_integration";
 import * as bank_inter from "./bank_files_inter";
 import * as bank_itau from "./bank_files_itau";
 import * as priv_calc from "./private_loans_calculations";
@@ -2410,6 +2411,7 @@ export function registrar() {
   route("configuracoes", "/configuracoes", ["GET"], async () => {
     return render_template("configuracoes.html", {
       active_page: "configuracoes", conds: await db.get_condominiums(), gmail_status: await gmail.get_gmail_status(),
+      google_calendar_status: await googleCalendar.statusGoogleCalendar(url_for("portal_agenda_google_retorno", { _external: true })),
       bank_inter_config: await db.get_bank_config("077"), bank_itau_config: await db.get_bank_config("341"),
       itau_status: bank_itau.get_itau_status(),
     });
@@ -2454,6 +2456,29 @@ export function registrar() {
         flash(`Gmail configurado (${feitos.join(" e ")}). Já é possível enviar contratos por e-mail.`, "success");
       }
     } catch (exc) { flash(`Gmail: ${strExc(exc)}`, "error"); }
+    return redirect(url_for("configuracoes"));
+  });
+
+  // Credencial OAuth Web separada das credenciais do Gmail/rascunhos.
+  route("configuracoes_google_calendar_credenciais", "/configuracoes/google-calendar/credenciais", ["POST"], async () => {
+    const { g, abort } = await import("../core/flask");
+    const { checar_csrf } = await import("../modulos/portal");
+    if (!g().portal_user?.admin) abort(403);
+    checar_csrf();
+    const arquivo = request().file("credenciais");
+    if (!arquivo || !arquivo.filename || !arquivo.size) {
+      flash("Escolha o JSON do cliente OAuth Web do Google Calendar.", "error");
+      return redirect(url_for("configuracoes"));
+    }
+    if (arquivo.size > 128 * 1024) {
+      flash("O arquivo de credenciais excede o limite de 128 KB.", "error");
+      return redirect(url_for("configuracoes"));
+    }
+    try {
+      const raw = Buffer.from(arquivo.read()).toString("utf8");
+      await googleCalendar.importarCredenciais(raw, url_for("portal_agenda_google_retorno", { _external: true }));
+      flash("Cliente OAuth Web do Google Agenda configurado. Cada pessoa já pode conectar a conta pelo Início.", "success");
+    } catch (exc) { flash(`Google Agenda: ${strExc(exc)}`, "error"); }
     return redirect(url_for("configuracoes"));
   });
 

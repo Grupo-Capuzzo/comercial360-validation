@@ -96,6 +96,49 @@
   </p>
 </div>
 
+<!-- ═══ Google Calendar · OAuth por usuário ═══ -->
+<div class="section-label" style="color:#d4af37;">📅 Conexão Google Agenda no Portal</div>
+<div class="card" style="margin-bottom:24px;">
+  <div class="detail-grid" style="margin-bottom:18px;">
+    <div>
+      <div class="detail-item-label">Cliente OAuth Web</div>
+      <div class="detail-item-value">
+        {% if google_calendar_status.credenciais %}<span class="badge badge-active">✓ Configurado</span>
+        {% else %}<span class="badge badge-inactive">✗ Pendente</span>{% endif %}
+      </div>
+    </div>
+    <div>
+      <div class="detail-item-label">Retorno autorizado</div>
+      <div class="detail-item-value">
+        {% if google_calendar_status.retornoAutorizado %}<span class="badge badge-active">✓ Sim</span>
+        {% else %}<span class="badge badge-pending">⚠ Precisa ser incluído no Google Cloud</span>{% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="note-box" style="margin-bottom:16px;">
+    A conexão de agenda é separada do login do Portal, que continua no Supabase. Cada usuário autoriza sua própria conta Google e o Portal recebe acesso somente de leitura às agendas selecionadas e permitidas para essa conta.
+  </div>
+  <div class="note-box" style="margin-bottom:16px;word-break:break-all;">
+    <strong>URI de retorno OAuth do Portal:</strong><br><span class="text-mono">{{ google_calendar_status.redirectUri }}</span>
+  </div>
+  {% if portal_user and portal_user.admin %}
+  <form method="post" action="{{ url_for('configuracoes_google_calendar_credenciais') }}" enctype="multipart/form-data" class="card" style="margin-bottom:16px;padding:14px;">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <div style="font-weight:600;margin-bottom:6px;">Configurar credencial do Google Agenda</div>
+    <p class="text-dim" style="font-size:12px;margin:0 0 10px;">
+      No Google Cloud Console, habilite a API Google Calendar e crie um cliente OAuth do tipo <strong>Aplicativo da Web</strong>. Cadastre a URI de retorno acima e envie aqui o JSON desse cliente. A credencial é guardada criptografada no banco e não aparece na tela.
+    </p>
+    <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;">
+      <label style="font-size:12px;">Cliente OAuth Web (.json)<br><input type="file" name="credenciais" accept=".json,application/json" required></label>
+      <button type="submit" class="btn btn-primary">Salvar credencial da agenda</button>
+    </div>
+  </form>
+  {% endif %}
+  <p class="text-dim" style="font-size:12px;margin-top:10px;">
+    O escopo solicitado é somente leitura para a lista de agendas e seus eventos. A conexão não altera eventos e não troca o método de login do Portal.
+  </p>
+</div>
+
 <!-- ═══ Configuração Banco Inter - Remessa CNAB ═══ -->
 <div class="section-label" style="color:#d4af37;">🏦 Configuração Banco Inter - Remessa CNAB</div>
 <div class="card" style="margin-bottom:24px;">
