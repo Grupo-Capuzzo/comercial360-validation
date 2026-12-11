@@ -46,10 +46,32 @@ html.tema-trocando, html.tema-trocando * { transition: background-color .25s, co
 html[data-tema="escuro"] .card { border-color: rgba(255,255,255,.05); }
 html[data-tema="escuro"] .card-head { background: #20232A; }
 html[data-tema="escuro"] .st-pendente .card-head { background: #3A1E1C; }
-html[data-tema="escuro"] .st-inativo .card-head { background: #24262B; }
+html[data-tema="escuro"] .st-inativo .card-head { background: #301D24; }
 html[data-tema="escuro"] .status b { color: #8BC97A; }
 html[data-tema="escuro"] .status .bar { background: #6FB35E; }
 html[data-tema="escuro"] .st-pendente .status b { color: #F0786C; }
+html[data-tema="escuro"] .st-inativo .status b { color: #F5A6B4; }
+html[data-tema="escuro"] .st-inativo .status .bar { background: #F5A6B4; }
 html[data-tema="escuro"] .status small, html[data-tema="escuro"] .login-help, html[data-tema="escuro"] .login-secure { color: var(--muted); }
 html[data-tema="escuro"] .tag-on { color: #A6D99A; background: #1C3020; }
 html[data-tema="escuro"] .seg input:checked + label { background: #2A2D35; }
+
+/* Números grandes e estados mantêm contraste AA em superfícies escuras. */
+html[data-tema="escuro"] .stat:not(.dark) b,
+html[data-tema="escuro"] .ini-kpi b,
+html[data-tema="escuro"] .ger-kpi b,
+html[data-tema="escuro"] .op-kpi:not(.dark) b { color: var(--text); }
+html[data-tema="escuro"] .stat.dark b,
+html[data-tema="escuro"] .op-kpi.dark b { color: var(--on-primary); }
+html[data-tema="escuro"] .stat.dark span,
+html[data-tema="escuro"] .op-kpi.dark span { color: color-mix(in srgb, var(--on-primary) 82%, transparent); }
+html[data-tema="escuro"] .k-atr.tem b,
+html[data-tema="escuro"] .ger-kpi .neg,
+html[data-tema="escuro"] .op-kpi.risco b,
+html[data-tema="escuro"] .op-venc.risco,
+html[data-tema="escuro"] .op-info b.risco { color: #F5A6B4; }
+html[data-tema="escuro"] .ger-kpi .pos,
+html[data-tema="escuro"] .op-venc.ok { color: #76DDB8; }
+html[data-tema="escuro"] .op-tag.risco { background: #3A1E1C; color: #F5A6B4; }
+html[data-tema="escuro"] .op-tag.ok { background: #1C3020; color: #A6D99A; }
+html[data-tema="escuro"] .op-tag.andamento { background: #192D42; color: #B5D4FF; }

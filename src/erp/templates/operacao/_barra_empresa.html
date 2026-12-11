@@ -1,7 +1,7 @@
 {# Barra da empresa: cronômetro de jornada + atalhos de Demandas e Chamados.
    Incluída na barra superior das páginas da empresa (portal e módulo Operação). #}
 {% if empresa and portal_user %}
-<link rel="stylesheet" href="{{ url_for('operacao.static', filename='operacao.css') }}">
+<link rel="stylesheet" href="{{ url_for('operacao.static', filename='operacao.css') }}?v=2">
 <div class="op-crono" id="op-crono" data-url="{{ url_for('operacao.cronometro', slug=empresa.slug) }}"
      data-csrf="{{ csrf_token() }}" title="Tempo nesta empresa hoje">
   <span class="op-crono-ic">{{ oic('timer') }}</span>
