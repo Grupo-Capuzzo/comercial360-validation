@@ -2,10 +2,12 @@
 // Área inicial do portal (depois do login): resumo de chamados e demandas por empresa,
 // rotina do dia (demandas + agenda Google/Outlook do usuário) e Treinamentos (POPs e arquivos).
 import {
-  PyDate, abort, flash, g, get, post, q, q1, redirect, render_template, request, run, sendFile, url_for,
+  PyDate, abort, flash, g, get, post, q, q1, redirect, render_template, request, run, sendFile, session, url_for,
 } from "../core/flask";
 import { apagarArquivo, lerArquivo, salvarArquivo } from "../core/arquivos";
-import { baixarIcs, compromissosDoDia, limparCacheIcs, urlIcsValida } from "../core/ics";
+import { tokenAleatorio } from "../core/sessao";
+import { baixarIcs, compromissosDoDia } from "../core/ics";
+import * as googleAgenda from "../base/google_calendar_integration";
 import * as gerencial from "./gerencial";
 import { TEMA_GRUPO, checar_csrf, empresas_visiveis, escopo_demandas, exige_admin, filtro_chamados } from "./portal";
 import { MANUAIS, catalogoTreinamentos } from "../treinamentos/catalogo";
@@ -118,14 +120,32 @@ async function demandas_da_equipe(equipe: number[], empresas: any[]) {
 }
 
 async function agenda_do_usuario(uid: number) {
+  const google = await googleAgenda.conexaoGoogle(uid);
+  if (google) {
+    try {
+      const hoje = PyDate.today();
+      const hojeAgenda = await googleAgenda.eventosDoDia(uid, hoje.isoformat());
+      const amanhaAgenda = await googleAgenda.eventosDoDia(uid, hoje.addDays(1).isoformat());
+      return {
+        conectada: true, google: true, legado: false, email_google: google.google_email,
+        itens: hojeAgenda.itens, agendas_limitadas: hojeAgenda.agendasLimitadas,
+        amanha: amanhaAgenda.itens, erro: null as string | null,
+      };
+    } catch (e: any) {
+      return {
+        conectada: true, google: true, legado: false, email_google: google.google_email,
+        itens: [], agendas_limitadas: [], amanha: [], erro: e?.message || "Não foi possível ler a agenda Google.",
+      };
+    }
+  }
   const r = await q1("SELECT ics_url FROM portal_agendas WHERE usuario_id = ?", [uid]);
-  if (!r) return { conectada: false, itens: [], erro: null as string | null, amanha: [] as any[] };
+  if (!r) return { conectada: false, google: false, legado: false, email_google: "", itens: [], agendas_limitadas: [] as string[], erro: null as string | null, amanha: [] as any[] };
   try {
     const txt = await baixarIcs(r.ics_url);
     const hoje = PyDate.today();
-    return { conectada: true, itens: compromissosDoDia(txt, hoje.isoformat()), amanha: compromissosDoDia(txt, hoje.addDays(1).isoformat()), erro: null };
+    return { conectada: true, google: false, legado: true, email_google: "", itens: compromissosDoDia(txt, hoje.isoformat()), agendas_limitadas: [], amanha: compromissosDoDia(txt, hoje.addDays(1).isoformat()), erro: null };
   } catch (e: any) {
-    return { conectada: true, itens: [], amanha: [], erro: e?.name === "AbortError" ? "A agenda demorou para responder." : (e?.message || "Não foi possível ler a agenda.") };
+    return { conectada: true, google: false, legado: true, email_google: "", itens: [], agendas_limitadas: [], amanha: [], erro: e?.name === "AbortError" ? "A agenda demorou para responder." : (e?.message || "Não foi possível ler a agenda.") };
   }
 }
 
@@ -146,39 +166,53 @@ export function registrar() {
     const [demandas, agenda, trein, equipe_grupos] = await Promise.all([
       minhas_demandas(user, slugs), agenda_do_usuario(user.id), treinamentos_visiveis(user, slugs),
       user.admin ? demandas_da_equipe(equipe, empresas) : Promise.resolve([])]);
+    const google_status = await googleAgenda.statusGoogleCalendar(url_for("portal_agenda_google_retorno", { _external: true }));
     const n_trein = trein.length;
     return render_template("portal/inicio.html", {
-      t: TEMA_GRUPO, empresas, tot, demandas, agenda, n_trein, equipe_n: equipe.length, equipe_grupos,
+      t: TEMA_GRUPO, empresas, tot, demandas, agenda, google_status, n_trein, equipe_n: equipe.length, equipe_grupos,
       hoje_extenso: data_extenso(PyDate.today()),
       saudacao: PyDate.now().hour < 12 ? "Bom dia" : PyDate.now().hour < 18 ? "Boa tarde" : "Boa noite",
     });
   });
 
-  post("portal_agenda", "/inicio/agenda", async () => {
+  post("portal_agenda_google_conectar", "/inicio/agenda/google/conectar", async () => {
     checar_csrf();
-    const uid = g().portal_user.id;
-    const f = request().form;
-    if (f.get("acao") === "remover") {
-      const r = await q1("SELECT ics_url FROM portal_agendas WHERE usuario_id = ?", [uid]);
-      if (r) limparCacheIcs(r.ics_url);
-      await run("DELETE FROM portal_agendas WHERE usuario_id = ?", [uid]);
-      flash("Agenda desconectada.", "ok");
-      return redirect(url_for("portal_inicio"));
-    }
-    const url = (f.get("ics_url") ?? "").trim();
-    if (!urlIcsValida(url)) {
-      flash("Cole o endereço secreto da agenda (formato iCal/.ics) do Google Agenda ou do Outlook.", "erro");
-      return redirect(url_for("portal_inicio") + "#agenda");
-    }
+    const estado = tokenAleatorio(32);
+    session().set("portal_agenda_google_state", estado);
     try {
-      limparCacheIcs(url);
-      await baixarIcs(url);
+      return redirect(await googleAgenda.urlAutorizacao(url_for("portal_agenda_google_retorno", { _external: true }), estado));
     } catch (e: any) {
-      flash(`Não consegui ler essa agenda: ${e?.message || "erro desconhecido"}`, "erro");
+      session().pop("portal_agenda_google_state");
+      flash(e?.message || "Não foi possível iniciar o acesso ao Google Agenda.", "erro");
       return redirect(url_for("portal_inicio") + "#agenda");
     }
-    await run("INSERT INTO portal_agendas (usuario_id, ics_url, atualizado_em) VALUES (?, ?, ?) ON CONFLICT (usuario_id) DO UPDATE SET ics_url = excluded.ics_url, atualizado_em = excluded.atualizado_em", [uid, url, agora()]);
-    flash("Agenda conectada.", "ok");
+  });
+
+  get("portal_agenda_google_retorno", "/inicio/agenda/google/retorno", async () => {
+    const esperado = session().pop("portal_agenda_google_state");
+    const recebido = request().args.get("state");
+    const erroGoogle = request().args.get("error");
+    try {
+      if (!esperado || esperado !== recebido) throw new googleAgenda.GoogleCalendarError("A autorização Google expirou ou não corresponde a esta sessão. Tente conectar novamente.");
+      if (erroGoogle) throw new googleAgenda.GoogleCalendarError(erroGoogle === "access_denied" ? "A autorização da agenda foi cancelada no Google." : "O Google não autorizou o acesso à agenda.");
+      const code = request().args.get("code");
+      if (!code) throw new googleAgenda.GoogleCalendarError("O Google não retornou o código de autorização.");
+      const redirectUri = url_for("portal_agenda_google_retorno", { _external: true });
+      const tokens = await googleAgenda.trocarCodigo(code, redirectUri);
+      const email = await googleAgenda.emailGoogle(tokens.access_token);
+      await googleAgenda.validarAcessoAgenda(tokens.access_token);
+      await googleAgenda.salvarConexao(g().portal_user.id, email, tokens);
+      flash(`Agenda Google conectada à conta ${email}. O acesso é somente de leitura; o login do Portal continua no Supabase.`, "ok");
+    } catch (e: any) {
+      flash(e?.message || "Não foi possível conectar a agenda Google.", "erro");
+    }
+    return redirect(url_for("portal_inicio") + "#agenda");
+  });
+
+  post("portal_agenda_google_desconectar", "/inicio/agenda/google/desconectar", async () => {
+    checar_csrf();
+    await googleAgenda.desconectar(g().portal_user.id);
+    flash("A agenda foi desconectada do Portal.", "ok");
     return redirect(url_for("portal_inicio") + "#agenda");
   });
 
