@@ -1075,8 +1075,8 @@ export function CrmPage() {
                           <p className="mt-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--gold-dark)]">{opportunity.produto_nome || "Produto não informado"}</p>
                         </td>
                         <td className="min-w-[170px] px-4 py-3">
-                          <label className="sr-only" htmlFor={`opportunity-stage-${opportunity.oportunidade_id}`}>Etapa da oportunidade {opportunity.titulo}</label>
                           <select
+                            aria-label={`Etapa da oportunidade ${opportunity.titulo}`}
                             className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-700 outline-none focus:border-[var(--gold)] disabled:opacity-50"
                             disabled={isDisabled || !canWriteOpportunity}
                             id={`opportunity-stage-${opportunity.oportunidade_id}`}
@@ -1652,8 +1652,8 @@ function OpportunityCard({
         {opportunity.responsavel_nome ? <span className="max-w-[55%] truncate text-[10px] text-slate-500">{opportunity.responsavel_nome}</span> : null}
       </div>
 
-      <label className="sr-only" htmlFor={"card-stage-" + opportunity.oportunidade_id}>Etapa de {opportunity.titulo}</label>
       <select
+        aria-label={"Etapa de " + opportunity.titulo}
         className="mt-3 h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-700 outline-none focus:border-[var(--gold)] disabled:opacity-50"
         disabled={disabled || !canWrite}
         id={"card-stage-" + opportunity.oportunidade_id}
