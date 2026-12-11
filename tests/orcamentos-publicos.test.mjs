@@ -185,3 +185,32 @@ test("propostas externas preservam fornecedores, arquivos e seleção no link pr
   assert.match(budgets, /SELECT \* FROM orc_orcamentos WHERE id = \? AND empresa_slug = \? FOR UPDATE/);
 });
 
+test("formulário oferece catálogo pesquisável de lojas e aceita digitação livre", async () => {
+  const html = await readFile(new URL("../src/erp/templates/orcamentos/publico/solicitar.html", import.meta.url), "utf8");
+  const source = await readFile(new URL("../src/erp/modulos/orcamentos/publicos.ts", import.meta.url), "utf8");
+  assert.match(html, /<datalist id="lojas-recomendadas">/);
+  assert.match(html, /list="lojas-recomendadas"/);
+  assert.match(html, /Digite para buscar ou informe outra loja/);
+  assert.match(source, /SELECT nome, aliases FROM orc_lojas_recomendadas WHERE ativo IS TRUE/);
+});
+
+test("catálogo separado de lojas recomendadas tem 95 nomes e aliases, sem dados financeiros", async () => {
+  const sql = await readFile(new URL("../supabase/migrations/20261211185827_orc_lojas_recomendadas.sql", import.meta.url), "utf8");
+  const db = new PGlite();
+  try {
+    await db.exec("CREATE SCHEMA erp; CREATE ROLE erp_app");
+    await db.exec(sql);
+    const count = await db.query("SELECT count(*)::int AS total FROM erp.orc_lojas_recomendadas WHERE ativo IS TRUE");
+    const aliases = await db.query("SELECT nome, aliases FROM erp.orc_lojas_recomendadas WHERE cardinality(aliases) > 0 ORDER BY nome");
+    const columns = await db.query("SELECT column_name FROM information_schema.columns WHERE table_schema = 'erp' AND table_name = 'orc_lojas_recomendadas'");
+    assert.equal(count.rows[0].total, 95);
+    assert.equal(aliases.rows.length, 4);
+    assert.ok(aliases.rows.some((row) => row.nome === "SECRETARIA DE ESTADO DE ECONOMIA" && row.aliases.includes("SEFAZ DF")));
+    assert.ok(columns.rows.some((row) => row.column_name === "nome"));
+    assert.ok(!columns.rows.some((row) => /cnpj|cpf|pessoa_id/i.test(row.column_name)));
+    const grants = await db.query("SELECT has_table_privilege('erp_app', 'erp.orc_lojas_recomendadas', 'SELECT') AS pode_ler");
+    assert.equal(grants.rows[0].pode_ler, true);
+  } finally {
+    await db.close();
+  }
+});

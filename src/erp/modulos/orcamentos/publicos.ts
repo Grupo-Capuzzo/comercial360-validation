@@ -100,10 +100,25 @@ function limiterOk(ip: string) {
   return true;
 }
 function getForm(name: string) { return String(request().form.get(name) ?? "").trim(); }
-function formPage(error = "") {
+async function formPage(error = "") {
+  let lojas_recomendadas: Array<{ nome: string; rotulo: string }> = [];
+  try {
+    const rows = await q("SELECT nome, aliases FROM orc_lojas_recomendadas WHERE ativo IS TRUE ORDER BY ordem, nome");
+    lojas_recomendadas = rows.flatMap((row: any) => {
+      const nome = String(row.nome || "").trim();
+      if (!nome) return [];
+      const aliases = Array.isArray(row.aliases) ? row.aliases : [];
+      return [
+        { nome, rotulo: nome },
+        ...aliases.map((alias: any) => String(alias || "").trim()).filter((alias: string) => !!alias).map((rotulo: string) => ({ nome, rotulo })),
+      ];
+    });
+  } catch (e) {
+    console.error("[orcamentos-publicos] Não foi possível carregar lojas recomendadas.", e);
+  }
   return respostaPrivada(render_template("orcamentos/publico/solicitar.html", {
     erro: error, materiais: MATERIAIS, andares: ANDARES,
-    obras: OBRAS,
+    obras: OBRAS, lojas_recomendadas,
   }));
 }
 function addEvent(c: any, id: number, autor: number | null, tipo: string, texto: string, compartilhado: boolean) {
