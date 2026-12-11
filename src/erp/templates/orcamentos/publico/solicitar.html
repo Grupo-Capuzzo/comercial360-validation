@@ -39,6 +39,9 @@
       </div>
       <label class="choice" style="display:inline-flex;margin-top:14px"><input type="checkbox" name="whatsapp_opt_in" value="1"> Quero receber atualizações sobre este orçamento pelo WhatsApp (opcional). Posso cancelar a qualquer momento.</label>
     </section>
+    <datalist id="lojas-recomendadas">
+      {% for loja in lojas_recomendadas %}<option value="{{ loja.nome }}" label="{{ loja.rotulo }}"></option>{% endfor %}
+    </datalist>
     <div id="cartoes"></div>
     <div class="row" style="margin:14px 0 24px">
       <button type="button" class="btn secondary" id="add-card">＋ Adicionar outra solicitação</button>
@@ -72,7 +75,7 @@
         <div><label>Urgência *</label><select name="urgencia___i__" required><option value="">Selecione</option><option value="baixa">Baixa</option><option value="normal">Normal</option><option value="alta">Alta</option><option value="critica">Crítica</option></select></div>
       </div>
       <label>Explicação do prazo</label><input name="prazo_explicacao___i__" placeholder="Se houver uma data ou condição importante">
-      <label>Loja recomendada</label><input name="loja___i__">
+      <label>Loja recomendada</label><input name="loja___i__" list="lojas-recomendadas" placeholder="Digite para buscar ou informe outra loja">
       <label>Observações</label><textarea name="observacoes___i__" placeholder="Informações adicionais para a equipe"></textarea>
       <label>Arquivos (opcional)</label><input type="file" name="anexo___i__" multiple>
       <p class="muted">Não há quantidade fixa de arquivos. Cada arquivo pode ter até 15 MB.</p>

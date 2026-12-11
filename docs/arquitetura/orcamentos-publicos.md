@@ -30,6 +30,7 @@ Um pedido só é bloqueado quando todos os dados de contato, campos da solicita�
 
 - Cada solicitação externa pode ter até quatro propostas. Cada opção registra fornecedor, valor total, condições/comentários e seus próprios anexos PDF, Word ou Excel. Não há limite de quantidade de arquivos; cada envio de anexos aceita até 15 MB por arquivo e 48 MB no total.
 - O campo “Loja recomendada” do formulário é apenas uma indicação do solicitante. Ele permanece separado dos fornecedores usados nas propostas e dos cadastros financeiros.
+- A lista pesquisável do formulário vem da tabela erp.orc_lojas_recomendadas, um catálogo independente do cadastro financeiro. O catálogo contém nomes e aliases, sem CPF/CNPJ; aliases preenchem o nome canônico e valores fora da lista continuam permitidos. Polar Tintas permanece fora até a confirmação da unidade.
 - O fornecedor de cada proposta é selecionado no cadastro mestre **Finanças → Cadastros → Clientes e fornecedores**, filtrado pela empresa da obra e pelos tipos fornecedor/ambos. O pedido externo não cria cópia nem cadastro paralelo do fornecedor.
 - Uma proposta e seus anexos só aparecem no link privado depois de serem disponibilizados explicitamente. A consulta e o download verificam o token do envio, a solicitação, o orçamento vinculado e a empresa do fornecedor.
 - Ao remover um anexo de proposta já publicada, a proposta inteira sai temporariamente do acompanhamento e precisa ser disponibilizada novamente; isso impede que um arquivo desatualizado continue sendo apresentado como parte da proposta vigente.
