@@ -47,3 +47,4 @@ CREATE INDEX IF NOT EXISTS orc_pub_solicitacoes_escolhida_idx
 CREATE UNIQUE INDEX IF NOT EXISTS orc_pub_solicitacoes_orcamento_unico_idx
   ON erp.orc_pub_solicitacoes (orcamento_id)
   WHERE orcamento_id IS NOT NULL;
+

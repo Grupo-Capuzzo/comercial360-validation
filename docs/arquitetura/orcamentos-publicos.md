@@ -39,7 +39,7 @@ Um pedido só é bloqueado quando todos os dados de contato, campos da solicita�
 
 ### Estrutura de dados
 
-As propostas reutilizam `erp.orc_cotacoes`; a identificação de compartilhamento fica em `compartilhada_em`. `erp.orc_pub_solicitacoes.cotacao_escolhida_id` registra a escolha do cliente e `erp.orc_pub_anexos.cotacao_id` liga cada arquivo a uma proposta. O índice único parcial em `orc_pub_solicitacoes.orcamento_id` garante um orçamento interno por pedido externo. A migration correspondente está em `supabase/migrations/20261210185405_orcamento_propostas_fornecedores.sql`.
+As propostas reutilizam `erp.orc_cotacoes`; a identificação de compartilhamento fica em `compartilhada_em`. `erp.orc_pub_solicitacoes.cotacao_escolhida_id` registra a escolha do cliente e `erp.orc_pub_anexos.cotacao_id` liga cada arquivo a uma proposta. O índice único parcial em `orc_pub_solicitacoes.orcamento_id` garante um orçamento interno por pedido externo. A migration correspondente está em `supabase/migrations/20261211161245_orcamento_propostas_fornecedores.sql`.
 
 Essa migration é somente o artefato local versionado. O `supabase/README.md` registra que conciliar o histórico e aplicar migrations ao banco hospedado exige autorização separada; nenhum SQL de produção é executado pelo build ou pelo CI.
 
@@ -61,3 +61,4 @@ As solicitações, seus dados de acompanhamento, anexos e respostas são mantido
 - Arquivar e restaurar um cartão.
 - Confirmar que um pedido idêntico é bloqueado por 24 horas e que uma solicitação com um campo diferente é aceita.
 - Conferir o recebimento do e-mail de confirmação e do aviso de resposta pronta.
+

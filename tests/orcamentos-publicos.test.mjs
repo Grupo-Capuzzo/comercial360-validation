@@ -145,7 +145,7 @@ test("migração cria os dados do formulário interno e o arquivamento reversív
 });
 
 test("migração liga propostas públicas ao cadastro financeiro e isola cada pedido", async () => {
-  const sql = await readFile(new URL("../supabase/migrations/20261210185405_orcamento_propostas_fornecedores.sql", import.meta.url), "utf8");
+  const sql = await readFile(new URL("../supabase/migrations/20261211161245_orcamento_propostas_fornecedores.sql", import.meta.url), "utf8");
   const db = new PGlite();
   try {
     await db.exec("CREATE SCHEMA erp");
@@ -184,3 +184,4 @@ test("propostas externas preservam fornecedores, arquivos e seleção no link pr
   assert.match(budgets, /cotacao_escolhida_id/);
   assert.match(budgets, /SELECT \* FROM orc_orcamentos WHERE id = \? AND empresa_slug = \? FOR UPDATE/);
 });
+
