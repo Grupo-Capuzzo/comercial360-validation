@@ -13,7 +13,12 @@
   .op-arqs { list-style:none; margin:.4rem 0 0; padding:0; }
   .op-arqs li { padding:.45rem 0; border-bottom:1px solid var(--line,#ddd); overflow-wrap:anywhere; }
   .op-arqs a { text-decoration:none; }
-  @media(max-width:760px){.op-dados{grid-template-columns:1fr}}
+  .op-proposta { border:1px solid var(--line,#ddd); border-radius:14px; padding:1rem; margin:1rem 0; }
+  .op-proposta h4 { margin:.1rem 0 .7rem; }
+  .op-publicar { display:flex; align-items:flex-start; gap:.55rem; padding:.55rem 0; }
+  .op-publicar input { margin-top:.25rem; }
+  .op-ajuda { color:var(--muted); font-size:.88rem; }
+  @media(max-width:760px){.op-dados{grid-template-columns:1fr}.op-dados .span2{grid-column:auto}}
 </style>
 <a class="op-voltar" href="{{ url_for('orcamentos.geral') }}">← Voltar ao quadro de orçamentos</a>
 <div class="oc-head">
@@ -40,22 +45,134 @@
   <ul class="op-arqs">{% for a in arquivos_solicitante %}<li><a href="{{ url_for('orc_pub.arquivo_interno', sid=s.id, aid=a.id) }}">📎 {{ a.nome }}</a></li>{% endfor %}</ul>
 </section>
 {% endif %}
+{% set arquivos_gerais = arquivos_proposta|selectattr('cotacao_id', 'equalto', none)|list %}
+{% if arquivos_gerais %}
 <section class="oc-box">
-  <h3>Propostas e detalhes para o solicitante</h3>
-  <p>Anexe as propostas em PDF, Word ou Excel e escreva os detalhes que a pessoa receberá no acompanhamento. Ao disponibilizar, os arquivos anexados aqui e o texto ficam visíveis para quem tem o link privado.</p>
-  <form method="post" enctype="multipart/form-data" action="{{ url_for('orc_pub.publicar', sid=s.id) }}">
-    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
-    <label class="op-lbl" for="propostas">Arquivos de proposta</label>
-    <input class="inp" id="propostas" type="file" name="arquivos" multiple accept=".pdf,.doc,.docx,.xls,.xlsx">
-    <small>PDF, Word ou Excel. Até 15 MB por arquivo e 48 MB por envio.</small>
-    <label class="op-lbl" for="detalhes">Detalhes da solicitação</label>
-    <textarea class="inp" id="detalhes" name="resposta" rows="7" placeholder="Escreva as informações que a pessoa deve receber.">{{ s.resposta_publicada_texto }}</textarea>
-    <div class="row-btns"><button class="btn-pill" type="submit">Disponibilizar ao solicitante</button></div>
-  </form>
-  {% if arquivos_proposta %}
-    <h4>Propostas já anexadas</h4>
-    <ul class="op-arqs">{% for a in arquivos_proposta %}<li><a href="{{ url_for('orc_pub.arquivo_interno', sid=s.id, aid=a.id) }}">📎 {{ a.nome }}</a> · {{ 'Disponível no acompanhamento' if a.compartilhado else 'Aguardando disponibilização' }}</li>{% endfor %}</ul>
-  {% endif %}
-  {% if s.resposta_publicada_em %}<p class="muted">Última disponibilização: {{ s.resposta_publicada_em }}</p>{% endif %}
+  <h3>Arquivos de resposta sem proposta vinculada</h3>
+  <p class="op-ajuda">Estes arquivos foram anexados no fluxo anterior. Eles continuam disponíveis aqui; para novos pedidos, anexe cada arquivo dentro da proposta correspondente.</p>
+  <ul class="op-arqs">{% for a in arquivos_gerais %}<li>
+    <a href="{{ url_for('orc_pub.arquivo_interno', sid=s.id, aid=a.id) }}">📎 {{ a.nome }}</a> · {{ 'visível ao cliente' if a.compartilhado else 'interno' }}
+    <form method="post" action="{{ url_for('orc_pub.compartilhar_arquivo', sid=s.id, aid=a.id) }}" style="display:inline">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="compartilhado" value="{{ '0' if a.compartilhado else '1' }}">
+      <button class="btn-pill" type="submit">{{ 'Ocultar' if a.compartilhado else 'Disponibilizar' }}</button>
+    </form>
+  </li>{% endfor %}</ul>
 </section>
+{% endif %}
+
+<section class="oc-box">
+  <h3>Orçamento interno e fornecedores</h3>
+  {% if not s.empresa_slug %}
+    <p>Esta é outra obra. Escolha a empresa que ficará responsável para vincular os fornecedores e o financeiro corretos.</p>
+    {% if empresas_permitidas %}
+    <form method="post" action="{{ url_for('orc_pub.atribuir', sid=s.id) }}">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+      <label class="op-lbl" for="obra_empresa">Empresa responsável</label>
+      <select class="inp" id="obra_empresa" name="empresa_slug" required>
+        <option value="">Selecione uma empresa</option>
+        {% for slug in empresas_permitidas %}<option value="{{ slug }}">{{ empresas_nomes[slug] }}</option>{% endfor %}
+      </select>
+      <input type="hidden" name="responsavel_id" value="">
+      <div class="row-btns"><button class="btn-pill" type="submit">Atribuir obra</button></div>
+    </form>
+    {% endif %}
+  {% elif not s.orcamento_id %}
+    <p>Crie o orçamento interno vinculado. As propostas e o fornecedor escolhido alimentarão esse mesmo registro.</p>
+    <form method="post" action="{{ url_for('orc_pub.criar_orcamento', sid=s.id) }}">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+      <button class="btn-pill" type="submit">Criar orçamento interno</button>
+    </form>
+  {% elif orcamento %}
+    <p>Orçamento interno <a href="{{ url_for('orcamentos.ver', slug=s.empresa_slug, oid=s.orcamento_id) }}#lancar">#{{ s.orcamento_id }}</a> · etapa financeira: <b>{{ orcamento.status }}</b></p>
+    <p class="op-ajuda">Fornecedores abaixo vêm do cadastro financeiro desta obra. A loja recomendada pelo solicitante continua sendo apenas uma indicação separada.</p>
+    <p><a href="{{ url_for('financas.cad_pessoas', slug=s.empresa_slug) }}">Abrir cadastro mestre de clientes e fornecedores</a></p>
+    {% if not fornecedores %}<p>Nenhum fornecedor ativo cadastrado para esta obra. Cadastre um fornecedor no link acima para incluí-lo na proposta.</p>{% endif %}
+  {% else %}
+    <p>O orçamento vinculado não foi localizado. Confirme se você tem acesso ao módulo de orçamentos desta obra.</p>
+  {% endif %}
+</section>
+
+{% if s.empresa_slug and s.orcamento_id and orcamento %}
+<section class="oc-box">
+  <h3>Propostas para o cliente</h3>
+  <p>Cadastre até quatro opções. Cada uma usa um fornecedor do cadastro mestre financeiro, tem seu valor, suas condições e seus próprios anexos. Propostas em rascunho ficam internas até você disponibilizá-las.</p>
+  {% if selecionada %}<p><b>O cliente já escolheu uma proposta.</b> Ele ainda pode alterar a escolha pelo link de acompanhamento até o lançamento no contas a pagar. Para evitar divergência no valor escolhido, as propostas ficam bloqueadas para edição.</p>{% endif %}
+  {% for c in cotacoes %}
+  <div class="op-proposta">
+    <h4>Proposta {{ loop.index }}{% if c.compartilhada_em %} · Disponibilizada ao cliente{% else %} · Rascunho{% endif %}{% if selecionada == c.id %} · Escolhida{% endif %}</h4>
+    {% set anexos_cotacao = arquivos_proposta|selectattr('cotacao_id', 'equalto', c.id)|list %}
+    {% if not selecao_bloqueada and not selecionada %}
+    <form method="post" enctype="multipart/form-data" action="{{ url_for('orc_pub.salvar_proposta', sid=s.id) }}">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+      <input type="hidden" name="cotacao_id" value="{{ c.id }}">
+      <label class="op-lbl" for="fornecedor_{{ c.id }}">Fornecedor</label>
+      <select class="inp" id="fornecedor_{{ c.id }}" name="fornecedor_id" required>
+        <option value="">Selecione</option>
+        {% if c.fornecedor_ativo == false %}<option value="{{ c.pessoa_id }}" selected>{{ c.fornecedor_nome }} (inativo; selecione outro)</option>{% endif %}
+        {% for f in fornecedores %}<option value="{{ f.id }}" {{ 'selected' if f.id == c.pessoa_id }}>{{ f.nome }}</option>{% endfor %}
+      </select>
+      <label class="op-lbl" for="valor_{{ c.id }}">Valor total da proposta</label>
+      <input class="inp" id="valor_{{ c.id }}" name="valor" inputmode="decimal" value="{{ proposta_valor_campo(c.valor) }}" required>
+      <label class="op-lbl" for="condicoes_{{ c.id }}">Comentário e condições</label>
+      <textarea class="inp" id="condicoes_{{ c.id }}" name="condicoes" rows="4">{{ c.obs }}</textarea>
+      <label class="op-lbl" for="arquivos_{{ c.id }}">Anexos desta proposta</label>
+      <input class="inp" id="arquivos_{{ c.id }}" type="file" name="arquivos" multiple accept=".pdf,.doc,.docx,.xls,.xlsx">
+      <small>PDF, Word ou Excel. Até 15 MB por arquivo e 48 MB no conjunto enviado de uma vez.</small>
+      {% if c.compartilhada_em %}<p class="op-ajuda">Ao salvar alterações, esta proposta e seus anexos deixam de aparecer ao cliente até você disponibilizá-los novamente.</p>{% endif %}
+      <div class="row-btns"><button class="btn-pill" type="submit">Salvar proposta {{ loop.index }}</button></div>
+    </form>
+    {% else %}
+      <p><b>{{ c.fornecedor_nome }}</b> · {{ proposta_moeda(c.valor + c.frete) }}</p>
+      {% if c.obs %}<p class="op-pedido">{{ c.obs }}</p>{% endif %}
+    {% endif %}
+    {% if anexos_cotacao %}<ul class="op-arqs">{% for a in anexos_cotacao %}<li>
+      <a href="{{ url_for('orc_pub.arquivo_interno', sid=s.id, aid=a.id) }}">📎 {{ a.nome }}</a> · {{ 'visível para o cliente' if a.compartilhado else 'interno' }}
+      {% if not selecao_bloqueada and not selecionada %}<form method="post" action="{{ url_for('orc_pub.remover_arquivo_proposta', sid=s.id, cid=c.id, aid=a.id) }}" style="display:inline" onsubmit="return confirm('Remover este anexo? Se a proposta estiver publicada, ela será retirada do acompanhamento até ser disponibilizada novamente.')">
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}"><button class="btn-pill" type="submit">Remover anexo</button>
+      </form>{% endif %}
+    </li>{% endfor %}</ul>{% endif %}
+  </div>
+  {% endfor %}
+  {% if cotacoes|length < 4 and not selecao_bloqueada and not selecionada and fornecedores %}
+  <div class="op-proposta">
+    <h4>Proposta {{ cotacoes|length + 1 }} · Nova opção</h4>
+    <form method="post" enctype="multipart/form-data" action="{{ url_for('orc_pub.salvar_proposta', sid=s.id) }}">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+      <label class="op-lbl" for="fornecedor_novo">Fornecedor</label>
+      <select class="inp" id="fornecedor_novo" name="fornecedor_id" required>
+        <option value="">Selecione</option>
+        {% for f in fornecedores %}<option value="{{ f.id }}">{{ f.nome }}</option>{% endfor %}
+      </select>
+      <label class="op-lbl" for="valor_novo">Valor total da proposta</label>
+      <input class="inp" id="valor_novo" name="valor" inputmode="decimal" placeholder="R$ 0,00" required>
+      <label class="op-lbl" for="condicoes_novo">Comentário e condições</label>
+      <textarea class="inp" id="condicoes_novo" name="condicoes" rows="4"></textarea>
+      <label class="op-lbl" for="arquivos_novos">Anexos desta proposta</label>
+      <input class="inp" id="arquivos_novos" type="file" name="arquivos" multiple accept=".pdf,.doc,.docx,.xls,.xlsx">
+      <small>PDF, Word ou Excel. Até 15 MB por arquivo e 48 MB no conjunto enviado de uma vez.</small>
+      <div class="row-btns"><button class="btn-pill" type="submit">Salvar proposta {{ cotacoes|length + 1 }}</button></div>
+    </form>
+  </div>
+  {% elif cotacoes|length >= 4 %}<p>Este pedido já tem quatro propostas. Edite uma proposta ainda não escolhida para substituir seus dados.</p>{% endif %}
+
+  {% if cotacoes and not selecionada and not selecao_bloqueada %}
+  <form method="post" action="{{ url_for('orc_pub.publicar', sid=s.id) }}">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <h4>Disponibilizar ao cliente</h4>
+    <p>Marque uma ou mais propostas ainda em rascunho. O sistema enviará o aviso por e-mail e, se houver consentimento, por WhatsApp.</p>
+    {% for c in cotacoes %}{% if not c.compartilhada_em %}<label class="op-publicar"><input type="checkbox" name="proposta_ids" value="{{ c.id }}"><span><b>Proposta {{ loop.index }} · {{ c.fornecedor_nome }}</b> · {{ proposta_moeda(c.valor + c.frete) }}</span></label>{% endif %}{% endfor %}
+    <label class="op-lbl" for="resposta">Comentário geral (opcional)</label>
+    <textarea class="inp" id="resposta" name="resposta" rows="4" placeholder="Informação que vale para todas as propostas">{{ s.resposta_publicada_texto }}</textarea>
+    <div class="row-btns"><button class="btn-pill" type="submit">Disponibilizar ao cliente</button></div>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if comentarios_cliente %}
+<section class="oc-box">
+  <h3>Mensagens recebidas do cliente</h3>
+  {% for c in comentarios_cliente %}<p class="op-pedido">{{ c.texto }}<br><small>{{ c.criado_em }}</small></p>{% endfor %}
+</section>
+{% endif %}
 {% endblock %}
