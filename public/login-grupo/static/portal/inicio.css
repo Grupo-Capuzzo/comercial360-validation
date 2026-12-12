@@ -24,7 +24,7 @@
 .ini-kpi-ic { width: 2.9rem; height: 2.9rem; border-radius: 14px; display: grid; place-items: center; flex: none;
   background: color-mix(in srgb, var(--k, var(--accent)) 14%, transparent); }
 .ini-kpi-ic .ms { width: 1.5rem; height: 1.5rem; color: var(--k, var(--accent)); }
-.ini-kpi b { font-family: var(--font-head); font-size: 1.9rem; line-height: 1; display: block; }
+.ini-kpi b { font-family: var(--font-head); font-size: 1.9rem; line-height: 1; display: block; color: var(--text); font-variant-numeric: tabular-nums; }
 .ini-kpi span { font-size: .78rem; color: var(--muted); text-transform: uppercase; letter-spacing: .07em; }
 .ini-kpi small { display: block; font-size: .74rem; color: var(--muted); margin-top: .15rem; }
 .k-cham { --k: #3B6EA8; } .k-atr { --k: #9AA0A6; } .k-atr.tem { --k: #C0392B; } .k-hoje { --k: #C98A1B; } .k-emp { --k: var(--accent-dark); }

@@ -16,10 +16,10 @@
       --font-head:'{{ t.font_head }}', 'Poppins', 'Segoe UI', sans-serif;
     }
   </style>
-  <link rel="stylesheet" href="{{ url_for('static', filename='portal/portal.css') }}?v=2">
-  <link rel="stylesheet" href="{{ url_for('static', filename='portal/tema.css') }}?v=1">
+  <link rel="stylesheet" href="{{ url_for('static', filename='portal/portal.css') }}?v=3">
+  <link rel="stylesheet" href="{{ url_for('static', filename='portal/tema.css') }}?v=2">
   <script>try { if (localStorage.getItem('tema') === 'escuro') document.documentElement.setAttribute('data-tema', 'escuro'); } catch (e) {}</script>
-  <link rel="stylesheet" href="{{ url_for('static', filename='portal/inicio.css') }}?v=3">
+  <link rel="stylesheet" href="{{ url_for('static', filename='portal/inicio.css') }}?v=4">
   {% block head %}{% endblock %}
 </head>
 <body class="{% block body_class %}{% endblock %}">
@@ -29,7 +29,10 @@
     <a class="tb-brand" href="{{ url_for('portal_inicio') }}">{% block brand %}
       <img class="brand" src="{{ url_for('static', filename='portal/logos/grupo_word_light.png') }}" alt="Grupo Capuzzo">
     {% endblock %}</a>
-    <nav class="tb-nav">
+    <details class="tb-menu">
+      <summary class="tb-menu__trigger"><span aria-hidden="true">☰</span><span>Menu</span></summary>
+      <div class="tb-nav-panel" id="tb-nav-panel">
+    <nav aria-label="Navegação principal" class="tb-nav">
       {% if request.endpoint != 'portal_inicio' %}{# No Início os atalhos já estão nos cartões grandes: a barra fica limpa #}
       {% block tb_links %}
         {% if not visao_juridica %}<a class="tb-btn {{ 'tb-on' if request.endpoint == 'portal_inicio' }}" href="{{ url_for('portal_inicio') }}">{{ ic('home') }}<span class="lbl">Início</span></a>{% endif %}
@@ -39,8 +42,13 @@
         {% if acesso_juridico %}<a class="tb-btn" href="{{ url_for('juridico.geral') }}">{{ ic('account_balance') }}<span class="lbl">Jurídico</span></a>{% endif %}
       {% endblock %}
       {% if portal_user.admin %}
-        <a class="tb-btn" href="/erp/central/plano">{{ ic('checklist') }}<span class="lbl">Plano de ação</span></a>
-        <a class="tb-btn {{ 'tb-on' if request.endpoint and request.endpoint.startswith('portal_admin') }}" href="{{ url_for('portal_admin') }}">{{ ic('admin_panel_settings') }}<span class="lbl">Administração</span></a>
+        <details class="tb-more {{ 'tb-more-on' if request.path.startswith('/erp/central/') or (request.endpoint and request.endpoint.startswith('portal_admin')) }}">
+          <summary class="tb-btn tb-more__trigger">{{ ic('apps') }}<span class="lbl">Gestão</span>{{ ic('expand_more') }}</summary>
+          <div class="tb-more__menu">
+            <a class="tb-more__item" href="/erp/central/plano">{{ ic('checklist') }}<span>Plano de ação</span></a>
+            <a class="tb-more__item" href="{{ url_for('portal_admin') }}">{{ ic('admin_panel_settings') }}<span>Administração</span></a>
+          </div>
+        </details>
       {% endif %}
       {% endif %}
       <button type="button" class="tb-btn tb-tema" id="tb-tema" title="Alternar tema claro / escuro" aria-label="Alternar tema claro / escuro">
@@ -48,7 +56,7 @@
         <svg class="ms sol" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 17q-2.075 0-3.537-1.463T7 12t1.463-3.537T12 7t3.538 1.463T17 12t-1.463 3.538T12 17M2 13q-.425 0-.712-.288T1 12t.288-.712T2 11h2q.425 0 .713.288T5 12t-.288.713T4 13zm18 0q-.425 0-.712-.288T19 12t.288-.712T20 11h2q.425 0 .713.288T23 12t-.288.713T22 13zm-8-8q-.425 0-.712-.288T11 4V2q0-.425.288-.712T12 1t.713.288T13 2v2q0 .425-.288.713T12 5m0 18q-.425 0-.712-.288T11 22v-2q0-.425.288-.712T12 19t.713.288T13 20v2q0 .425-.288.713T12 23M5.65 7.05L4.575 6q-.3-.275-.288-.7t.288-.725q.3-.3.725-.3t.7.3L7.05 5.65q.275.3.275.7t-.275.7t-.687.288t-.713-.288M18 19.425l-1.05-1.075q-.275-.3-.275-.712t.275-.688q.275-.3.688-.287t.712.287L19.425 18q.3.275.288.7t-.288.725q-.3.3-.725.3t-.7-.3M16.95 7.05q-.3-.275-.288-.687t.288-.713L18 4.575q.275-.3.7-.288t.725.288q.3.3.3.725t-.3.7L18.35 7.05q-.3.275-.7.275t-.7-.275M4.575 19.425q-.3-.3-.3-.725t.3-.7l1.075-1.05q.3-.275.712-.275t.688.275q.3.275.288.688t-.288.712L6 19.425q-.275.3-.7.288t-.725-.288"/></svg>
         <span class="lbl">Tema</span></button>
       <details class="tb-user">
-        <summary>
+        <summary aria-label="Abrir opções da conta">
           <span class="who"><b>{{ portal_user.nome }}</b><small>{{ 'Jurídico' if visao_juridica else ('Administrador' if portal_user.admin else 'Usuário') }}</small></span>
           <span class="avatar">{{ portal_user.nome[:1]|upper }}</span>
           {{ ic('expand_more') }}
@@ -65,6 +73,8 @@
         </div>
       </details>
     </nav>
+      </div>
+    </details>
   </div>
 </header>
 {% endif %}{% endblock %}
