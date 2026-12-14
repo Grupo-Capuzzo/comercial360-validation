@@ -57,7 +57,7 @@
 
   <aside class="box ini-rotina" id="agenda">
     <div class="ini-box-head"><div class="box-title">Minha rotina de hoje</div>
-      <button type="button" class="lnk" data-abrir="dlg-agenda">{{ 'Agenda conectada' if agenda.conectada else 'Conectar agenda' }}</button></div>
+      <button type="button" class="lnk" data-abrir="dlg-agenda" title="{{ agenda.email_google if agenda.google else 'Conectar a conta Google que contém sua agenda' }}">{{ 'Google conectado' if agenda.google else ('Trocar para Google' if agenda.legado else 'Conectar Google') }}</button></div>
 
     {% if demandas %}
     <div class="ini-sub">Demandas</div>
@@ -76,8 +76,8 @@
     <div class="ini-sub">Agenda</div>
     {% if not agenda.conectada %}
       <div class="ini-agenda-vazia">{{ ic('event') }}
-        <p>Conecte a sua agenda do <b>Google</b> ou do <b>Outlook</b> para ver aqui os compromissos do dia.</p>
-        <button type="button" class="btn-pill outline" data-abrir="dlg-agenda">Conectar agenda</button></div>
+        <p>Entre com a conta Google que contém sua agenda para ver aqui os compromissos do dia.</p>
+        <button type="button" class="btn-pill outline" data-abrir="dlg-agenda">Conectar com Google</button></div>
     {% elif agenda.erro %}
       <div class="ini-agenda-vazia erro">{{ ic('warning') }}<p>{{ agenda.erro }}</p></div>
     {% elif not agenda.itens %}
@@ -87,14 +87,19 @@
       {% for c in agenda.itens %}
       <li class="evento"><div>
         <span class="ini-tl-hora">{{ 'Dia todo' if c.diaInteiro else c.inicio }}{% if not c.diaInteiro %}<small>até {{ c.fim }}</small>{% endif %}</span>
-        <span class="ini-tl-txt"><b>{{ c.titulo }}</b>{% if c.local %}<small>{{ c.local }}</small>{% endif %}</span></div></li>
+        <span class="ini-tl-txt"><b>{{ c.titulo }}</b>{% if c.calendario or c.local %}<small>{{ c.calendario }}{% if c.local %} · {{ c.local }}{% endif %}</small>{% endif %}</span></div></li>
       {% endfor %}
     </ul>
+    {% endif %}
+    {% if agenda.agendas_limitadas %}
+      <div class="ini-agenda-vazia erro" style="margin-top:.7rem;">
+        {{ ic('warning') }}<p>O Google liberou apenas disponibilidade para: <b>{{ agenda.agendas_limitadas|join(', ') }}</b>. Para mostrar os títulos, essa conta precisa de permissão para ver detalhes dos eventos.</p>
+      </div>
     {% endif %}
     {% if agenda.conectada and not agenda.erro and agenda.amanha %}
       <div class="ini-sub">Amanhã</div>
       <ul class="ini-tl leve">
-        {% for c in agenda.amanha[:4] %}<li class="evento"><div><span class="ini-tl-hora">{{ 'Dia todo' if c.diaInteiro else c.inicio }}</span><span class="ini-tl-txt"><b>{{ c.titulo }}</b></span></div></li>{% endfor %}
+        {% for c in agenda.amanha[:4] %}<li class="evento"><div><span class="ini-tl-hora">{{ 'Dia todo' if c.diaInteiro else c.inicio }}</span><span class="ini-tl-txt"><b>{{ c.titulo }}</b>{% if c.calendario %}<small>{{ c.calendario }}</small>{% endif %}</span></div></li>{% endfor %}
         {% if agenda.amanha|length > 4 %}<li class="mais">+ {{ agenda.amanha|length - 4 }} compromisso(s)</li>{% endif %}
       </ul>
     {% endif %}
@@ -141,29 +146,55 @@
 {% endif %}
 
 <dialog id="dlg-agenda" class="dlg dlg-largo">
-  <form method="post" action="{{ url_for('portal_agenda') }}">
-    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
-    <div class="dlg-head"><h3>Conectar minha agenda</h3>
+  <div>
+    <div class="dlg-head"><h3>Conectar minha agenda Google</h3>
       <button type="button" class="ico" onclick="this.closest('dialog').close()">{{ ic('close') }}</button></div>
-    <p class="hint">Cole o <b>endereço secreto (iCal / .ics)</b> da sua agenda. Ela aparece só para você, aqui no Início.</p>
-    <div class="ini-passos">
-      <div><b>Google Agenda</b><ol>
-        <li>Abra <i>calendar.google.com</i> no computador.</li>
-        <li>Na lista "Minhas agendas", passe o mouse na sua agenda → <i>⋮</i> → <b>Configurações e compartilhamento</b>.</li>
-        <li>Desça até <b>Endereço secreto no formato iCal</b> e copie.</li></ol></div>
-      <div><b>Outlook / Microsoft 365</b><ol>
-        <li>Abra o Outlook na web → <b>Configurações</b> (engrenagem) → <b>Calendário</b> → <b>Calendários compartilhados</b>.</li>
-        <li>Em <b>Publicar um calendário</b>, escolha a agenda e "Pode ver todos os detalhes" → <b>Publicar</b>.</li>
-        <li>Copie o link <b>ICS</b>.</li></ol></div>
-    </div>
-    <label class="lbl">Endereço da agenda (.ics)</label>
-    <input class="inp" name="ics_url" type="url" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics" {% if not agenda.conectada %}required{% endif %}>
-    {% if agenda.conectada %}<p class="hint">Sua agenda já está conectada. Cole um novo endereço para trocar.</p>{% endif %}
-    <div class="row-btns">
-      {% if agenda.conectada %}<button class="btn-pill outline" type="submit" name="acao" value="remover" formnovalidate>Desconectar</button>{% endif %}
-      <button class="btn-pill" type="submit" name="acao" value="salvar">Salvar</button>
-    </div>
-  </form>
+    <p class="hint">Faça login na conta Google que contém sua agenda. O login do Portal continua sendo feito pelo Supabase.</p>
+    {% if agenda.google %}
+      <div class="ini-agenda-vazia" style="margin-bottom:1rem;">
+        {{ ic('event') }}<p>Conectada como <b>{{ agenda.email_google }}</b>. O Portal consulta somente as agendas selecionadas nessa conta e não altera eventos.</p>
+      </div>
+      <form method="post" action="{{ url_for('portal_agenda_google_desconectar') }}">
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        <div class="row-btns"><button class="btn-pill outline" type="submit">Desconectar conta Google</button></div>
+      </form>
+    {% else %}
+      {% if agenda.legado %}
+        <div class="ini-agenda-vazia erro" style="margin-bottom:1rem;">
+          {{ ic('event') }}<p>Esta agenda ainda usa o endereço iCal antigo. Ao conectar com Google, o Portal vai trocar para a conta escolhida e remover o endereço iCal salvo.</p>
+        </div>
+      {% endif %}
+      <div class="ini-passos">
+        <div><b>O que será autorizado</b><ol>
+          <li>Ler a lista de agendas que sua conta pode acessar.</li>
+          <li>Ler os nomes, horários e locais dos eventos permitidos.</li>
+          <li>Não criar, alterar ou excluir compromissos.</li></ol></div>
+        <div><b>Privacidade e acesso</b><ol>
+          <li>A conexão fica vinculada ao seu usuário do Portal.</li>
+          <li>O Portal não recebe sua senha do Google.</li>
+          <li>Agendas com permissão só de disponibilidade continuam sem títulos.</li></ol></div>
+      </div>
+      {% if not google_status.credenciais %}
+        <div class="ini-agenda-vazia erro" style="margin:1rem 0;">
+          {{ ic('warning') }}<p>A conexão Google ainda não foi configurada pelo administrador. Depois da configuração OAuth Web, você poderá entrar na agenda aqui.</p>
+        </div>
+      {% elif not google_status.retornoAutorizado %}
+        <div class="ini-agenda-vazia erro" style="margin:1rem 0;">
+          {{ ic('warning') }}<p>O cliente OAuth do Google precisa autorizar o endereço de retorno do Portal.</p>
+        </div>
+      {% endif %}
+      <form method="post" action="{{ url_for('portal_agenda_google_conectar') }}">
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        <div class="row-btns"><button class="btn-pill" type="submit" {{ 'disabled' if not google_status.credenciais or not google_status.retornoAutorizado else '' }}>Entrar com Google e conectar agenda</button></div>
+      </form>
+      {% if agenda.legado %}
+        <form method="post" action="{{ url_for('portal_agenda_google_desconectar') }}" style="margin-top:.6rem;">
+          <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+          <div class="row-btns"><button class="btn-pill outline" type="submit">Remover conexão iCal antiga</button></div>
+        </form>
+      {% endif %}
+    {% endif %}
+  </div>
 </dialog>
 {% endblock %}
 

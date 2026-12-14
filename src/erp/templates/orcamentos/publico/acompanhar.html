@@ -2,7 +2,7 @@
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer">
 <title>Acompanhar orçamento</title><style>
-body{margin:0;padding:24px;background:#f3f4f1;color:#222;font:16px system-ui}.wrap{max-width:900px;margin:auto}.box,.card{background:#fff;border-radius:16px;padding:20px;margin:0 0 14px;box-shadow:0 3px 16px #10180d0d}h1{margin:0 0 8px}h2{font-size:1.15rem;margin:0 0 8px}p{white-space:pre-wrap;line-height:1.5;color:#4f574e}.muted{color:#687065;font-size:.86rem}.badge{display:inline-block;background:#ece8dd;color:#51472f;border-radius:99px;padding:5px 10px;font-size:.82rem;font-weight:700;margin:6px 5px 6px 0}button,.button{border:1px solid #cfd4cc;background:#fff;border-radius:99px;padding:8px 12px;margin:5px;cursor:pointer;font:inherit;text-decoration:none;color:inherit;display:inline-block}.error{color:#842d2d;background:#fff1ef;padding:12px;border-radius:8px}
+body{margin:0;padding:24px;background:#f3f4f1;color:#222;font:16px system-ui}.wrap{max-width:900px;margin:auto}.box,.card{background:#fff;border-radius:16px;padding:20px;margin:0 0 14px;box-shadow:0 3px 16px #10180d0d}h1{margin:0 0 8px}h2{font-size:1.15rem;margin:0 0 8px}p{white-space:pre-wrap;line-height:1.5;color:#4f574e}.muted{color:#687065;font-size:.86rem}.badge{display:inline-block;background:#ece8dd;color:#51472f;border-radius:99px;padding:5px 10px;font-size:.82rem;font-weight:700;margin:6px 5px 6px 0}.proposal{border:1px solid #e4e7df;border-radius:12px;padding:16px;margin:12px 0}.proposal.chosen{border-color:#3e9b6a;background:#f4faf5}.proposal h3{margin:0}.proposal p{margin:.45rem 0}.proposal-files{display:flex;flex-wrap:wrap;gap:4px}button,.button{border:1px solid #cfd4cc;background:#fff;border-radius:99px;padding:8px 12px;margin:5px;cursor:pointer;font:inherit;text-decoration:none;color:inherit;display:inline-block}button:disabled{cursor:default;opacity:.65}textarea{box-sizing:border-box;width:100%;min-height:100px;border:1px solid #cfd4cc;border-radius:10px;padding:10px;font:inherit}.error{color:#842d2d;background:#fff1ef;padding:12px;border-radius:8px}
 </style></head><body><main class="wrap"><section class="box"><h1>Acompanhamento privado</h1><p class="muted">Acompanhe o andamento de cada solicitação por esta página.</p><a class="button" href="/auth/contrato/orcamentos">Fazer outra solicitação</a></section><div id="state" class="box">Carregando solicitações…</div><div id="items"></div></main>
 <script>
 const api='/auth/contrato/orcamentos/acompanhar';
@@ -31,6 +31,39 @@ async function load(){
       if(s.resposta){card.append(el('h3','Resposta da equipe'),el('p',s.resposta))}
       for(const file of s.arquivos||[]){
         const b=el('button','Baixar '+file.nome);b.type='button';b.addEventListener('click',()=>download(file));card.append(b);
+      }
+      if((s.propostas||[]).length){
+        card.append(el('h3','Propostas recebidas'));
+        for(const proposal of s.propostas){
+          const chosen=Number(s.cotacao_escolhida_id)===Number(proposal.id);
+          const option=el('section',undefined,'proposal'+(chosen?' chosen':''));
+          option.append(el('h3','Orçamento '+proposal.numero+' · '+proposal.fornecedor));
+          option.append(el('p','Valor: '+proposal.valor));
+          if(proposal.comentario)option.append(el('p',proposal.comentario));
+          const files=el('div',undefined,'proposal-files');
+          for(const file of proposal.arquivos||[]){const b=el('button','Baixar '+file.nome);b.type='button';b.addEventListener('click',()=>download(file));files.append(b)}
+          if(files.childElementCount)option.append(files);
+          const choose=el('button',chosen?'Proposta escolhida':'Escolher este orçamento');choose.type='button';
+          choose.disabled=Boolean(s.escolha_bloqueada);
+          if(!s.escolha_bloqueada)choose.addEventListener('click',async()=>{
+            if(!confirm('Confirmar o orçamento '+proposal.numero+' de '+proposal.fornecedor+'? Você poderá mudar sua escolha até o lançamento no contas a pagar.'))return;
+            const result=await fetch(api+'/escolher',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',referrerPolicy:'no-referrer',body:JSON.stringify({token,solicitacao_id:s.id,cotacao_id:proposal.id})});
+            const body=await result.json();if(!result.ok){alert(body.erro||'Não foi possível registrar a escolha.');return}await load();
+          });
+          option.append(choose);
+          if(chosen)option.append(el('span','Escolha atual','badge'));
+          card.append(option);
+        }
+        if(s.escolha_bloqueada)card.append(el('p','A escolha foi encerrada porque o pedido já foi lançado no contas a pagar.','muted'));
+        const comments=el('div');
+        comments.append(el('h3','Mensagens para a equipe'));
+        for(const comment of s.comentarios||[])comments.append(el('p',comment.texto+' · '+comment.criado_em));
+        const form=el('form');const input=el('textarea');input.maxLength=4000;input.placeholder='Escreva uma mensagem ou observação para a equipe';
+        const send=el('button','Enviar mensagem');send.type='submit';form.append(input,send);
+        form.addEventListener('submit',async(event)=>{event.preventDefault();if(!input.value.trim())return;
+          send.disabled=true;const result=await fetch(api+'/comentar',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',referrerPolicy:'no-referrer',body:JSON.stringify({token,solicitacao_id:s.id,texto:input.value})});
+          const body=await result.json();if(!result.ok){alert(body.erro||'Não foi possível enviar sua mensagem.');send.disabled=false;return}await load();
+        });comments.append(form);card.append(comments);
       }
       items.append(card);
     }

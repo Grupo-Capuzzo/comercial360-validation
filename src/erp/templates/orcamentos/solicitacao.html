@@ -13,7 +13,39 @@
   .op-arqs { list-style:none; margin:.4rem 0 0; padding:0; }
   .op-arqs li { padding:.45rem 0; border-bottom:1px solid var(--line,#ddd); overflow-wrap:anywhere; }
   .op-arqs a { text-decoration:none; }
-  @media(max-width:760px){.op-dados{grid-template-columns:1fr}}
+  .op-proposta { border:1px solid var(--line,#ddd); border-radius:14px; padding:.85rem 1rem; margin:.75rem 0; background:var(--surface,#fff); }
+  .op-proposta h4 { margin:.1rem 0 .4rem; }
+  .op-proposta-resumo { display:flex; align-items:flex-start; justify-content:space-between; gap:1rem; flex-wrap:wrap; }
+  .op-proposta-resumo p { margin:.25rem 0; }
+  .op-condicoes { max-width:72ch; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; color:var(--muted); }
+  .op-proposta-status { display:inline-flex; align-items:center; border-radius:999px; padding:.2rem .65rem; background:#eee; font-size:.78rem; font-weight:700; }
+  .op-proposta-status.rascunho { color:#694c16; background:#f5edda; }
+  .op-proposta-status.publicada { color:#17603a; background:#e4f3e9; }
+  .op-proposta-status.escolhida { color:#174d85; background:#e5effb; }
+  .op-editor, .op-anexos { margin-top:.65rem; border-top:1px solid var(--line,#ddd); padding-top:.55rem; }
+  .op-editor > summary, .op-anexos > summary, .op-adicionar > summary { cursor:pointer; font-weight:700; list-style:none; }
+  .op-editor > summary::-webkit-details-marker, .op-anexos > summary::-webkit-details-marker, .op-adicionar > summary::-webkit-details-marker { display:none; }
+  .op-editor > summary::before, .op-anexos > summary::before { content:'＋'; display:inline-block; width:1.25rem; color:var(--primary,#278ed2); }
+  .op-editor[open] > summary::before, .op-anexos[open] > summary::before { content:'−'; }
+  .op-editor[open] > summary, .op-anexos[open] > summary { margin-bottom:.65rem; }
+  .op-adicionar { border:1px dashed var(--line,#bbb); border-radius:14px; padding:.85rem 1rem; margin:.8rem 0 1rem; }
+  .op-adicionar > summary { color:var(--primary,#278ed2); }
+  .op-adicionar[open] > summary { margin-bottom:.75rem; }
+  .op-salva { color:#17603a; background:#e4f3e9; border-radius:9px; padding:.55rem .75rem; margin:.55rem 0; font-weight:700; }
+  .op-feedback { margin:.65rem 0; color:#17603a; font-weight:700; }
+  .op-feedback:empty { display:none; }
+  .op-modal { width:min(540px,calc(100% - 2rem)); border:0; border-radius:16px; padding:1.25rem; color:var(--text,#142b46); box-shadow:0 20px 70px rgba(0,0,0,.25); }
+  .op-modal::backdrop { background:rgba(12,28,48,.55); }
+  .op-modal h3 { margin:.1rem 0 .35rem; }
+  .op-modal-actions { display:flex; justify-content:flex-end; gap:.6rem; flex-wrap:wrap; margin-top:1rem; }
+  .op-modal-msg { margin:.55rem 0; color:#a23b24; }
+  .op-modal-msg.aviso { color:#694c16; background:#f5edda; border-radius:9px; padding:.55rem .75rem; }
+  .op-modal-candidato { display:flex; gap:.6rem; align-items:center; flex-wrap:wrap; border:1px solid var(--line,#ddd); border-radius:10px; padding:.7rem; margin-top:.6rem; }
+  .op-modal-candidato p { flex:1 1 220px; margin:0; }
+  .op-publicar { display:flex; align-items:flex-start; gap:.55rem; padding:.55rem 0; }
+  .op-publicar input { margin-top:.25rem; }
+  .op-ajuda { color:var(--muted); font-size:.88rem; }
+  @media(max-width:760px){.op-dados{grid-template-columns:1fr}.op-dados .span2{grid-column:auto}}
 </style>
 <a class="op-voltar" href="{{ url_for('orcamentos.geral') }}">← Voltar ao quadro de orçamentos</a>
 <div class="oc-head">
@@ -40,22 +72,297 @@
   <ul class="op-arqs">{% for a in arquivos_solicitante %}<li><a href="{{ url_for('orc_pub.arquivo_interno', sid=s.id, aid=a.id) }}">📎 {{ a.nome }}</a></li>{% endfor %}</ul>
 </section>
 {% endif %}
+{% set arquivos_gerais = arquivos_proposta|selectattr('cotacao_id', 'equalto', none)|list %}
+{% if arquivos_gerais %}
 <section class="oc-box">
-  <h3>Propostas e detalhes para o solicitante</h3>
-  <p>Anexe as propostas em PDF, Word ou Excel e escreva os detalhes que a pessoa receberá no acompanhamento. Ao disponibilizar, os arquivos anexados aqui e o texto ficam visíveis para quem tem o link privado.</p>
-  <form method="post" enctype="multipart/form-data" action="{{ url_for('orc_pub.publicar', sid=s.id) }}">
-    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
-    <label class="op-lbl" for="propostas">Arquivos de proposta</label>
-    <input class="inp" id="propostas" type="file" name="arquivos" multiple accept=".pdf,.doc,.docx,.xls,.xlsx">
-    <small>PDF, Word ou Excel. Até 15 MB por arquivo e 48 MB por envio.</small>
-    <label class="op-lbl" for="detalhes">Detalhes da solicitação</label>
-    <textarea class="inp" id="detalhes" name="resposta" rows="7" placeholder="Escreva as informações que a pessoa deve receber.">{{ s.resposta_publicada_texto }}</textarea>
-    <div class="row-btns"><button class="btn-pill" type="submit">Disponibilizar ao solicitante</button></div>
-  </form>
-  {% if arquivos_proposta %}
-    <h4>Propostas já anexadas</h4>
-    <ul class="op-arqs">{% for a in arquivos_proposta %}<li><a href="{{ url_for('orc_pub.arquivo_interno', sid=s.id, aid=a.id) }}">📎 {{ a.nome }}</a> · {{ 'Disponível no acompanhamento' if a.compartilhado else 'Aguardando disponibilização' }}</li>{% endfor %}</ul>
-  {% endif %}
-  {% if s.resposta_publicada_em %}<p class="muted">Última disponibilização: {{ s.resposta_publicada_em }}</p>{% endif %}
+  <h3>Arquivos de resposta sem proposta vinculada</h3>
+  <p class="op-ajuda">Estes arquivos foram anexados no fluxo anterior. Eles continuam disponíveis aqui; para novos pedidos, anexe cada arquivo dentro da proposta correspondente.</p>
+  <ul class="op-arqs">{% for a in arquivos_gerais %}<li>
+    <a href="{{ url_for('orc_pub.arquivo_interno', sid=s.id, aid=a.id) }}">📎 {{ a.nome }}</a> · {{ 'visível ao cliente' if a.compartilhado else 'interno' }}
+    <form method="post" action="{{ url_for('orc_pub.compartilhar_arquivo', sid=s.id, aid=a.id) }}" style="display:inline">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="compartilhado" value="{{ '0' if a.compartilhado else '1' }}">
+      <button class="btn-pill" type="submit">{{ 'Ocultar' if a.compartilhado else 'Disponibilizar' }}</button>
+    </form>
+  </li>{% endfor %}</ul>
 </section>
+{% endif %}
+
+<section class="oc-box">
+  <h3>Orçamento interno e fornecedores</h3>
+  {% if not s.empresa_slug %}
+    <p>Esta é outra obra. Escolha a empresa que ficará responsável para vincular os fornecedores e o financeiro corretos.</p>
+    {% if empresas_permitidas %}
+    <form method="post" action="{{ url_for('orc_pub.atribuir', sid=s.id) }}">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+      <label class="op-lbl" for="obra_empresa">Empresa responsável</label>
+      <select class="inp" id="obra_empresa" name="empresa_slug" required>
+        <option value="">Selecione uma empresa</option>
+        {% for slug in empresas_permitidas %}<option value="{{ slug }}">{{ empresas_nomes[slug] }}</option>{% endfor %}
+      </select>
+      <input type="hidden" name="responsavel_id" value="">
+      <div class="row-btns"><button class="btn-pill" type="submit">Atribuir obra</button></div>
+    </form>
+    {% endif %}
+  {% elif not s.orcamento_id %}
+    <p>Crie o orçamento interno vinculado. As propostas e o fornecedor escolhido alimentarão esse mesmo registro.</p>
+    <form method="post" action="{{ url_for('orc_pub.criar_orcamento', sid=s.id) }}">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+      <button class="btn-pill" type="submit">Criar orçamento interno</button>
+    </form>
+  {% elif orcamento %}
+    <p>Orçamento interno <a href="{{ url_for('orcamentos.ver', slug=s.empresa_slug, oid=s.orcamento_id) }}#lancar">#{{ s.orcamento_id }}</a> · etapa financeira: <b>{{ orcamento.status }}</b></p>
+    <p class="op-ajuda">Fornecedores abaixo vêm do cadastro financeiro desta obra. A loja recomendada pelo solicitante continua sendo apenas uma indicação separada.</p>
+    <p><a href="{{ url_for('financas.cad_pessoas', slug=s.empresa_slug) }}">Abrir cadastro mestre de clientes e fornecedores</a></p>
+    {% if not fornecedores %}<p>Nenhum fornecedor ativo cadastrado para esta obra. Cadastre um fornecedor no link acima para incluí-lo na proposta.</p>{% endif %}
+  {% else %}
+    <p>O orçamento vinculado não foi localizado. Confirme se você tem acesso ao módulo de orçamentos desta obra.</p>
+  {% endif %}
+</section>
+
+{% if s.empresa_slug and s.orcamento_id and orcamento %}
+<section class="oc-box">
+  <h3>Propostas para o cliente</h3>
+  <p>Cadastre até quatro opções. Cada uma usa um fornecedor do cadastro mestre financeiro, tem seu valor, suas condições e seus próprios anexos. Propostas em rascunho ficam internas até você disponibilizá-las.</p>
+  <p class="op-feedback" id="op-fornecedor-feedback" aria-live="polite"></p>
+  {% if selecionada %}<p><b>O cliente já escolheu uma proposta.</b> Ele ainda pode alterar a escolha pelo link de acompanhamento até o lançamento no contas a pagar. Para evitar divergência no valor escolhido, as propostas ficam bloqueadas para edição.</p>{% endif %}
+  {% for c in cotacoes %}
+  <article class="op-proposta" id="proposta-{{ c.id }}">
+    {% set anexos_cotacao = arquivos_proposta|selectattr('cotacao_id', 'equalto', c.id)|list %}
+    <div class="op-proposta-resumo">
+      <div>
+        <h4>Proposta {{ loop.index }} · {{ c.fornecedor_nome }}{% if c.fornecedor_nome_fantasia and c.fornecedor_nome_fantasia != c.fornecedor_nome %} <small>({{ c.fornecedor_nome_fantasia }})</small>{% endif %}</h4>
+        <p><b>{{ proposta_moeda(c.valor + c.frete) }}</b> · {{ anexos_cotacao|length }} anexo(s)</p>
+        {% if c.obs %}<p class="op-condicoes">{{ c.obs }}</p>{% endif %}
+      </div>
+      <span class="op-proposta-status{% if selecionada == c.id %} escolhida{% elif c.compartilhada_em %} publicada{% else %} rascunho{% endif %}">{% if selecionada == c.id %}Escolhida pelo cliente{% elif c.compartilhada_em %}Disponibilizada ao cliente{% else %}Salva · interna{% endif %}</span>
+    </div>
+    {% if proposta_salva == c.id %}<p class="op-salva" role="status">✓ Proposta {{ loop.index }} salva com sucesso. Ela continua interna até você disponibilizá-la.</p><script>(() => { const u = new URL(location.href); u.searchParams.delete('salva'); history.replaceState(null, '', u.pathname + u.search + u.hash); })();</script>{% endif %}
+    {% if not selecao_bloqueada and not selecionada %}
+    <details class="op-editor"{% if editar_proposta == c.id %} open{% endif %}>
+      <summary>Editar esta proposta</summary>
+      <form method="post" enctype="multipart/form-data" action="{{ url_for('orc_pub.salvar_proposta', sid=s.id) }}">
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        <input type="hidden" name="cotacao_id" value="{{ c.id }}">
+        <label class="op-lbl" for="fornecedor_{{ c.id }}">Fornecedor</label>
+        <select class="inp" id="fornecedor_{{ c.id }}" name="fornecedor_id" data-fornecedor-select required>
+          <option value="">Selecione</option>
+          {% if c.fornecedor_ativo == false %}<option value="{{ c.pessoa_id }}" selected>{{ c.fornecedor_nome }} (inativo; selecione outro)</option>{% endif %}
+          {% for f in fornecedores %}<option value="{{ f.id }}" {{ 'selected' if f.id == c.pessoa_id }}>{{ f.nome }}{% if f.nome_fantasia and f.nome_fantasia != f.nome %} · {{ f.nome_fantasia }}{% endif %}</option>{% endfor %}
+          {% if pode_cadastrar_fornecedor %}<option value="__novo__">＋ Cadastrar fornecedor</option>{% endif %}
+        </select>
+        <label class="op-lbl" for="valor_{{ c.id }}">Valor total da proposta</label>
+        <input class="inp" id="valor_{{ c.id }}" name="valor" inputmode="decimal" value="{{ proposta_valor_campo(c.valor) }}" required>
+        <label class="op-lbl" for="condicoes_{{ c.id }}">Comentário e condições</label>
+        <textarea class="inp" id="condicoes_{{ c.id }}" name="condicoes" rows="4">{{ c.obs }}</textarea>
+        <label class="op-lbl" for="arquivos_{{ c.id }}">Adicionar anexos</label>
+        <input class="inp" id="arquivos_{{ c.id }}" type="file" name="arquivos" multiple accept=".pdf,.doc,.docx,.xls,.xlsx">
+        <small>PDF, Word ou Excel. Até 15 MB por arquivo e 48 MB no conjunto enviado de uma vez.</small>
+        {% if c.compartilhada_em %}<p class="op-ajuda">Ao salvar alterações, esta proposta e seus anexos deixam de aparecer ao cliente até você disponibilizá-los novamente.</p>{% endif %}
+        <div class="row-btns"><button class="btn-pill" type="submit">Salvar alterações</button></div>
+      </form>
+    </details>
+    {% endif %}
+    {% if anexos_cotacao %}<details class="op-anexos"><summary>Ver arquivos desta proposta</summary><ul class="op-arqs">{% for a in anexos_cotacao %}<li>
+      <a href="{{ url_for('orc_pub.arquivo_interno', sid=s.id, aid=a.id) }}">📎 {{ a.nome }}</a> · {{ 'visível para o cliente' if a.compartilhado else 'interno' }}
+      {% if not selecao_bloqueada and not selecionada %}<form method="post" action="{{ url_for('orc_pub.remover_arquivo_proposta', sid=s.id, cid=c.id, aid=a.id) }}" style="display:inline" onsubmit="return confirm('Remover este anexo? Se a proposta estiver publicada, ela será retirada do acompanhamento até ser disponibilizada novamente.')">
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}"><button class="btn-pill" type="submit">Remover anexo</button>
+      </form>{% endif %}
+    </li>{% endfor %}</ul></details>{% endif %}
+  </article>
+  {% endfor %}
+  {% if cotacoes|length < 4 and not selecao_bloqueada and not selecionada and (fornecedores or pode_cadastrar_fornecedor) %}
+  {% set numero_nova = cotacoes|length + 1 %}
+  <details class="op-adicionar"{% if abrir_nova_proposta %} open{% endif %}>
+    <summary>＋ Adicionar proposta {{ numero_nova }}</summary>
+    <form method="post" enctype="multipart/form-data" action="{{ url_for('orc_pub.salvar_proposta', sid=s.id) }}">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+      <label class="op-lbl" for="fornecedor_novo">Fornecedor</label>
+      <select class="inp" id="fornecedor_novo" name="fornecedor_id" data-fornecedor-select required>
+        <option value="">Selecione</option>
+        {% for f in fornecedores %}<option value="{{ f.id }}">{{ f.nome }}{% if f.nome_fantasia and f.nome_fantasia != f.nome %} · {{ f.nome_fantasia }}{% endif %}</option>{% endfor %}
+        {% if pode_cadastrar_fornecedor %}<option value="__novo__">＋ Cadastrar fornecedor</option>{% endif %}
+      </select>
+      <label class="op-lbl" for="valor_novo">Valor total da proposta</label>
+      <input class="inp" id="valor_novo" name="valor" inputmode="decimal" placeholder="R$ 0,00" required>
+      <label class="op-lbl" for="condicoes_novo">Comentário e condições</label>
+      <textarea class="inp" id="condicoes_novo" name="condicoes" rows="4"></textarea>
+      <label class="op-lbl" for="arquivos_novos">Anexos desta proposta</label>
+      <input class="inp" id="arquivos_novos" type="file" name="arquivos" multiple accept=".pdf,.doc,.docx,.xls,.xlsx">
+      <small>PDF, Word ou Excel. Até 15 MB por arquivo e 48 MB no conjunto enviado de uma vez.</small>
+      <div class="row-btns"><button class="btn-pill" type="submit">Salvar proposta {{ numero_nova }}</button></div>
+    </form>
+  </details>
+  {% elif cotacoes|length >= 4 %}<p>Este pedido já tem quatro propostas. Edite uma proposta ainda não escolhida para substituir seus dados.</p>{% elif not fornecedores %}<p>Nenhum fornecedor ativo está cadastrado para esta obra. {% if not pode_cadastrar_fornecedor %}Peça a liberação de acesso ao módulo Financeiro para cadastrar um fornecedor.{% endif %}</p>{% endif %}
+
+  {% if cotacoes and not selecionada and not selecao_bloqueada %}
+  <form method="post" action="{{ url_for('orc_pub.publicar', sid=s.id) }}">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <h4>Disponibilizar ao cliente</h4>
+    <p>Marque uma ou mais propostas ainda em rascunho. O sistema enviará o aviso por e-mail e, se houver consentimento, por WhatsApp.</p>
+    {% for c in cotacoes %}{% if not c.compartilhada_em %}<label class="op-publicar"><input type="checkbox" name="proposta_ids" value="{{ c.id }}"><span><b>Proposta {{ loop.index }} · {{ c.fornecedor_nome }}</b> · {{ proposta_moeda(c.valor + c.frete) }}</span></label>{% endif %}{% endfor %}
+    <label class="op-lbl" for="resposta">Comentário geral (opcional)</label>
+    <textarea class="inp" id="resposta" name="resposta" rows="4" placeholder="Informação que vale para todas as propostas">{{ s.resposta_publicada_texto }}</textarea>
+    <div class="row-btns"><button class="btn-pill" type="submit">Disponibilizar ao cliente</button></div>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if pode_cadastrar_fornecedor and s.empresa_slug and s.orcamento_id and orcamento %}
+<dialog class="op-modal" id="op-fornecedor-dialog" aria-labelledby="op-fornecedor-titulo">
+  <form id="op-fornecedor-form" method="post" action="{{ url_for('orc_pub.criar_fornecedor_rapido', sid=s.id) }}">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <input type="hidden" name="usar_existente_id" value="">
+    <input type="hidden" name="confirmar_nome_duplicado" value="0">
+    <h3 id="op-fornecedor-titulo">Cadastrar fornecedor</h3>
+    <p class="op-ajuda">O cadastro será salvo na base financeira desta obra e ficará disponível nas propostas e em contas a pagar.</p>
+    <label class="op-lbl" for="novo_fornecedor_nome">Nome do fornecedor *</label>
+    <input class="inp" id="novo_fornecedor_nome" name="nome" maxlength="160" required autocomplete="organization">
+    <label class="op-lbl" for="novo_fornecedor_fantasia">Nome comercial (opcional)</label>
+    <input class="inp" id="novo_fornecedor_fantasia" name="nome_fantasia" maxlength="160">
+    <label class="op-lbl" for="novo_fornecedor_documento">CPF/CNPJ (opcional)</label>
+    <input class="inp" id="novo_fornecedor_documento" name="documento" inputmode="numeric" maxlength="18" autocomplete="off">
+    <label class="op-lbl" for="novo_fornecedor_email">E-mail (opcional)</label>
+    <input class="inp" id="novo_fornecedor_email" name="email" type="email" maxlength="160" autocomplete="email">
+    <label class="op-lbl" for="novo_fornecedor_telefone">Telefone (opcional)</label>
+    <input class="inp" id="novo_fornecedor_telefone" name="telefone" maxlength="40" autocomplete="tel">
+    <div class="op-modal-msg" id="op-fornecedor-mensagem" role="status" aria-live="polite"></div>
+    <div id="op-fornecedor-candidato"></div>
+    <div class="op-modal-actions">
+      <button class="btn-pill" type="button" id="op-fornecedor-cancelar">Cancelar</button>
+      <button class="btn-pill" type="submit" id="op-fornecedor-salvar">Cadastrar fornecedor</button>
+    </div>
+  </form>
+</dialog>
+<script>
+(() => {
+  const dialog = document.getElementById('op-fornecedor-dialog');
+  const form = document.getElementById('op-fornecedor-form');
+  if (!dialog || !form) return;
+  const feedback = document.getElementById('op-fornecedor-mensagem');
+  const candidatoArea = document.getElementById('op-fornecedor-candidato');
+  const pageFeedback = document.getElementById('op-fornecedor-feedback');
+  const salvar = document.getElementById('op-fornecedor-salvar');
+  let selectAtivo = null;
+  let enviando = false;
+  const selecaoAnterior = new WeakMap();
+  const field = (name) => form.elements.namedItem(name);
+
+  function limparAvisos() {
+    feedback.textContent = '';
+    feedback.className = 'op-modal-msg';
+    candidatoArea.replaceChildren();
+    field('usar_existente_id').value = '';
+    field('confirmar_nome_duplicado').value = '0';
+  }
+  document.querySelectorAll('[data-fornecedor-select]').forEach((select) => {
+    selecaoAnterior.set(select, select.value);
+    select.addEventListener('change', () => {
+      if (select.value !== '__novo__') { selecaoAnterior.set(select, select.value); return; }
+      selectAtivo = select;
+      select.value = selecaoAnterior.get(select) || '';
+      limparAvisos();
+      form.reset();
+      limparAvisos();
+      dialog.showModal();
+      field('nome').focus();
+    });
+  });
+  document.getElementById('op-fornecedor-cancelar').addEventListener('click', () => dialog.close());
+
+  function adicionarFornecedor(fornecedor) {
+    const id = String(fornecedor.id);
+    const rotulo = fornecedor.rotulo || fornecedor.nome;
+    document.querySelectorAll('[data-fornecedor-select]').forEach((select) => {
+      let option = Array.from(select.options).find((item) => item.value === id);
+      if (!option) {
+        option = document.createElement('option');
+        option.value = id;
+        option.textContent = rotulo;
+        const novo = Array.from(select.options).find((item) => item.value === '__novo__');
+        select.add(option, novo || null);
+      }
+    });
+    if (selectAtivo) {
+      selectAtivo.value = id;
+      selecaoAnterior.set(selectAtivo, id);
+    }
+    pageFeedback.textContent = fornecedor.criado
+      ? 'Fornecedor cadastrado no financeiro e selecionado na proposta.'
+      : 'Cadastro existente selecionado como fornecedor da proposta.';
+    dialog.close();
+    form.reset();
+    limparAvisos();
+  }
+
+  function mostrarCandidato(data) {
+    feedback.className = 'op-modal-msg aviso';
+    feedback.textContent = data.mensagem || 'Encontramos um cadastro parecido.';
+    candidatoArea.replaceChildren();
+    if (data.fornecedor) {
+      const linha = document.createElement('div');
+      linha.className = 'op-modal-candidato';
+      const texto = document.createElement('p');
+      texto.textContent = data.fornecedor.rotulo || data.fornecedor.nome;
+      const usar = document.createElement('button');
+      usar.type = 'button';
+      usar.className = 'btn-pill';
+      usar.textContent = 'Usar cadastro existente';
+      usar.addEventListener('click', () => {
+        field('usar_existente_id').value = String(data.fornecedor.id);
+        field('confirmar_nome_duplicado').value = '0';
+        enviar();
+      });
+      linha.append(texto, usar);
+      candidatoArea.append(linha);
+    }
+    if (data.motivo === 'nome') {
+      const criar = document.createElement('button');
+      criar.type = 'button';
+      criar.className = 'btn-pill';
+      criar.textContent = 'Cadastrar mesmo assim';
+      criar.addEventListener('click', () => {
+        field('usar_existente_id').value = '';
+        field('confirmar_nome_duplicado').value = '1';
+        enviar();
+      });
+      candidatoArea.append(criar);
+    }
+  }
+
+  async function enviar() {
+    if (enviando) return;
+    enviando = true;
+    salvar.disabled = true;
+    candidatoArea.querySelectorAll('button').forEach((button) => { button.disabled = true; });
+    feedback.className = 'op-modal-msg';
+    feedback.textContent = 'Salvando…';
+    try {
+      const response = await fetch(form.action, {
+        method: 'POST', body: new FormData(form), credentials: 'same-origin',
+        headers: { 'X-Requested-With': 'fetch' },
+      });
+      const data = await response.json();
+      if (data.ok && data.fornecedor) { adicionarFornecedor(data.fornecedor); return; }
+      if (data.fornecedor && (data.motivo === 'documento' || data.motivo === 'nome')) { mostrarCandidato(data); return; }
+      feedback.textContent = data.mensagem || 'Não foi possível cadastrar o fornecedor. Tente novamente.';
+    } catch {
+      feedback.textContent = 'Não foi possível concluir o cadastro agora. Confira sua conexão e tente novamente.';
+    } finally {
+      enviando = false;
+      salvar.disabled = false;
+      candidatoArea.querySelectorAll('button').forEach((button) => { button.disabled = false; });
+    }
+  }
+  form.addEventListener('submit', (event) => { event.preventDefault(); limparAvisos(); enviar(); });
+})();
+</script>
+{% endif %}
+
+{% if comentarios_cliente %}
+<section class="oc-box">
+  <h3>Mensagens recebidas do cliente</h3>
+  {% for c in comentarios_cliente %}<p class="op-pedido">{{ c.texto }}<br><small>{{ c.criado_em }}</small></p>{% endfor %}
+</section>
+{% endif %}
 {% endblock %}

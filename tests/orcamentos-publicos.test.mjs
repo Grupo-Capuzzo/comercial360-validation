@@ -143,3 +143,100 @@ test("migração cria os dados do formulário interno e o arquivamento reversív
     await db.close();
   }
 });
+
+test("migração liga propostas públicas ao cadastro financeiro e isola cada pedido", async () => {
+  const sql = await readFile(new URL("../supabase/migrations/20261211161245_orcamento_propostas_fornecedores.sql", import.meta.url), "utf8");
+  const db = new PGlite();
+  try {
+    await db.exec("CREATE SCHEMA erp");
+    await db.exec("CREATE TABLE erp.orc_cotacoes (id INTEGER PRIMARY KEY, orcamento_id INTEGER NOT NULL)");
+    await db.exec("CREATE TABLE erp.orc_pub_solicitacoes (id BIGINT PRIMARY KEY, orcamento_id INTEGER)");
+    await db.exec("CREATE TABLE erp.orc_pub_anexos (id BIGINT PRIMARY KEY)");
+    await db.exec(sql);
+    const quoteColumns = await db.query("SELECT column_name FROM information_schema.columns WHERE table_schema = 'erp' AND table_name = 'orc_cotacoes'");
+    const requestColumns = await db.query("SELECT column_name FROM information_schema.columns WHERE table_schema = 'erp' AND table_name = 'orc_pub_solicitacoes'");
+    const fileColumns = await db.query("SELECT column_name FROM information_schema.columns WHERE table_schema = 'erp' AND table_name = 'orc_pub_anexos'");
+    assert.ok(quoteColumns.rows.some((row) => row.column_name === "compartilhada_em"));
+    assert.ok(requestColumns.rows.some((row) => row.column_name === "cotacao_escolhida_id"));
+    assert.ok(fileColumns.rows.some((row) => row.column_name === "cotacao_id"));
+    await db.exec("INSERT INTO erp.orc_cotacoes (id, orcamento_id) VALUES (11, 101)");
+    await db.exec("INSERT INTO erp.orc_pub_solicitacoes (id, orcamento_id, cotacao_escolhida_id) VALUES (1, 101, 11), (2, NULL, NULL)");
+    await assert.rejects(db.exec("INSERT INTO erp.orc_pub_solicitacoes (id, orcamento_id) VALUES (3, 101)"));
+    await assert.rejects(db.exec("INSERT INTO erp.orc_pub_solicitacoes (id, orcamento_id, cotacao_escolhida_id) VALUES (4, 101, 999)"));
+    await assert.rejects(db.exec("INSERT INTO erp.orc_pub_anexos (id, cotacao_id) VALUES (5, 999)"));
+  } finally {
+    await db.close();
+  }
+});
+
+test("propostas externas preservam fornecedores, arquivos e seleção no link privado", async () => {
+  const detail = await readFile(new URL("../src/erp/templates/orcamentos/solicitacao.html", import.meta.url), "utf8");
+  const tracking = await readFile(new URL("../src/erp/templates/orcamentos/publico/acompanhar.html", import.meta.url), "utf8");
+  const source = await readFile(new URL("../src/erp/modulos/orcamentos/publicos.ts", import.meta.url), "utf8");
+  const budgets = await readFile(new URL("../src/erp/modulos/orcamentos/index.ts", import.meta.url), "utf8");
+  assert.match(detail, /cotacoes\|length < 4/);
+  assert.match(detail, /financas\.cad_pessoas/);
+  assert.match(detail, /name="proposta_ids"/);
+  assert.match(tracking, /Escolher este orçamento/);
+  assert.match(tracking, /api\+'\/comentar'/);
+  assert.match(source, /JOIN financas_pessoas p ON p\.id = c\.pessoa_id AND p\.empresa_slug = \?/);
+  assert.match(source, /cotacao_id = \?/);
+  assert.match(budgets, /cotacao_escolhida_id/);
+  assert.match(budgets, /SELECT \* FROM orc_orcamentos WHERE id = \? AND empresa_slug = \? FOR UPDATE/);
+});
+test("propostas salvas ficam compactas e a próxima só abre quando solicitada", async () => {
+  const detail = await readFile(new URL("../src/erp/templates/orcamentos/solicitacao.html", import.meta.url), "utf8");
+  const source = await readFile(new URL("../src/erp/modulos/orcamentos/publicos.ts", import.meta.url), "utf8");
+  assert.match(detail, /<details class="op-editor"/);
+  assert.match(detail, /Salva · interna/);
+  assert.match(detail, /Proposta .* salva com sucesso/);
+  assert.match(detail, /<details class="op-adicionar"/);
+  assert.match(detail, /＋ Adicionar proposta \{\{ numero_nova \}\}/);
+  assert.doesNotMatch(detail, /Nova opção/);
+  assert.match(source, /\?salva=" \+ id \+ "#proposta-" \+ id/);
+});
+
+test("cadastro rápido grava fornecedor no cadastro financeiro e respeita duplicidade e acesso", async () => {
+  const detail = await readFile(new URL("../src/erp/templates/orcamentos/solicitacao.html", import.meta.url), "utf8");
+  const source = await readFile(new URL("../src/erp/modulos/orcamentos/publicos.ts", import.meta.url), "utf8");
+  assert.match(detail, /Cadastrar fornecedor/);
+  assert.match(detail, /Nome comercial \(opcional\)/);
+  assert.match(detail, /CPF\/CNPJ \(opcional\)/);
+  assert.match(detail, /Usar cadastro existente/);
+  assert.match(source, /post\("orc_pub\.criar_fornecedor_rapido"/);
+  assert.match(source, /portal\.pode_ver_modulo\(u, s\.empresa_slug, "financas"\)/);
+  assert.match(source, /INSERT INTO financas_pessoas \(empresa_slug, tipo, nome, nome_fantasia, documento, email, telefone, ativo, criado_em\)/);
+  assert.match(source, /SELECT id, nome, nome_fantasia, documento, tipo, ativo FROM financas_pessoas WHERE empresa_slug = \? AND documento = \?/);
+  assert.match(source, /UPDATE financas_pessoas SET tipo = 'ambos'/);
+  assert.match(source, /cpf_valido\(documento\).*cnpj_valido\(documento\)/s);
+});
+
+test("formulário oferece catálogo pesquisável de lojas e aceita digitação livre", async () => {
+  const html = await readFile(new URL("../src/erp/templates/orcamentos/publico/solicitar.html", import.meta.url), "utf8");
+  const source = await readFile(new URL("../src/erp/modulos/orcamentos/publicos.ts", import.meta.url), "utf8");
+  assert.match(html, /<datalist id="lojas-recomendadas">/);
+  assert.match(html, /list="lojas-recomendadas"/);
+  assert.match(html, /Digite para buscar ou informe outra loja/);
+  assert.match(source, /SELECT nome, aliases FROM orc_lojas_recomendadas WHERE ativo IS TRUE/);
+});
+
+test("catálogo separado de lojas recomendadas tem 95 nomes e aliases, sem dados financeiros", async () => {
+  const sql = await readFile(new URL("../supabase/migrations/20261211185827_orc_lojas_recomendadas.sql", import.meta.url), "utf8");
+  const db = new PGlite();
+  try {
+    await db.exec("CREATE SCHEMA erp; CREATE ROLE erp_app");
+    await db.exec(sql);
+    const count = await db.query("SELECT count(*)::int AS total FROM erp.orc_lojas_recomendadas WHERE ativo IS TRUE");
+    const aliases = await db.query("SELECT nome, aliases FROM erp.orc_lojas_recomendadas WHERE cardinality(aliases) > 0 ORDER BY nome");
+    const columns = await db.query("SELECT column_name FROM information_schema.columns WHERE table_schema = 'erp' AND table_name = 'orc_lojas_recomendadas'");
+    assert.equal(count.rows[0].total, 95);
+    assert.equal(aliases.rows.length, 4);
+    assert.ok(aliases.rows.some((row) => row.nome === "SECRETARIA DE ESTADO DE ECONOMIA" && row.aliases.includes("SEFAZ DF")));
+    assert.ok(columns.rows.some((row) => row.column_name === "nome"));
+    assert.ok(!columns.rows.some((row) => /cnpj|cpf|pessoa_id/i.test(row.column_name)));
+    const grants = await db.query("SELECT has_table_privilege('erp_app', 'erp.orc_lojas_recomendadas', 'SELECT') AS pode_ler");
+    assert.equal(grants.rows[0].pode_ler, true);
+  } finally {
+    await db.close();
+  }
+});
