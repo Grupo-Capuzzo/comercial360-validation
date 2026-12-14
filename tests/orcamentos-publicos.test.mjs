@@ -184,6 +184,32 @@ test("propostas externas preservam fornecedores, arquivos e seleção no link pr
   assert.match(budgets, /cotacao_escolhida_id/);
   assert.match(budgets, /SELECT \* FROM orc_orcamentos WHERE id = \? AND empresa_slug = \? FOR UPDATE/);
 });
+test("propostas salvas ficam compactas e a próxima só abre quando solicitada", async () => {
+  const detail = await readFile(new URL("../src/erp/templates/orcamentos/solicitacao.html", import.meta.url), "utf8");
+  const source = await readFile(new URL("../src/erp/modulos/orcamentos/publicos.ts", import.meta.url), "utf8");
+  assert.match(detail, /<details class="op-editor"/);
+  assert.match(detail, /Salva · interna/);
+  assert.match(detail, /Proposta .* salva com sucesso/);
+  assert.match(detail, /<details class="op-adicionar"/);
+  assert.match(detail, /＋ Adicionar proposta \{\{ numero_nova \}\}/);
+  assert.doesNotMatch(detail, /Nova opção/);
+  assert.match(source, /\?salva=" \+ id \+ "#proposta-" \+ id/);
+});
+
+test("cadastro rápido grava fornecedor no cadastro financeiro e respeita duplicidade e acesso", async () => {
+  const detail = await readFile(new URL("../src/erp/templates/orcamentos/solicitacao.html", import.meta.url), "utf8");
+  const source = await readFile(new URL("../src/erp/modulos/orcamentos/publicos.ts", import.meta.url), "utf8");
+  assert.match(detail, /Cadastrar fornecedor/);
+  assert.match(detail, /Nome comercial \(opcional\)/);
+  assert.match(detail, /CPF\/CNPJ \(opcional\)/);
+  assert.match(detail, /Usar cadastro existente/);
+  assert.match(source, /post\("orc_pub\.criar_fornecedor_rapido"/);
+  assert.match(source, /portal\.pode_ver_modulo\(u, s\.empresa_slug, "financas"\)/);
+  assert.match(source, /INSERT INTO financas_pessoas \(empresa_slug, tipo, nome, nome_fantasia, documento, email, telefone, ativo, criado_em\)/);
+  assert.match(source, /SELECT id, nome, nome_fantasia, documento, tipo, ativo FROM financas_pessoas WHERE empresa_slug = \? AND documento = \?/);
+  assert.match(source, /UPDATE financas_pessoas SET tipo = 'ambos'/);
+  assert.match(source, /cpf_valido\(documento\).*cnpj_valido\(documento\)/s);
+});
 
 test("formulário oferece catálogo pesquisável de lojas e aceita digitação livre", async () => {
   const html = await readFile(new URL("../src/erp/templates/orcamentos/publico/solicitar.html", import.meta.url), "utf8");
