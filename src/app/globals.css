@@ -423,6 +423,10 @@ input:focus-visible {
   color: var(--ink) !important;
 }
 
+.crm-portal-shell[data-theme="dark"] [class~="text-[var(--brand-accent-dark)]"] {
+  color: color-mix(in srgb, var(--brand-accent) 35%, white) !important;
+}
+
 .crm-portal-shell[data-theme="dark"] [class*="bg-amber-50"] {
   background-color: #2a2418 !important;
 }
@@ -469,6 +473,46 @@ input:focus-visible {
 
 .crm-portal-shell[data-theme="dark"] [class*="border-rose-"] {
   border-color: #75404b !important;
+}
+
+.crm-portal-shell[data-theme="dark"] [class*="bg-red-50"] {
+  background-color: #301d24 !important;
+}
+
+.crm-portal-shell[data-theme="dark"] [class*="bg-red-100"] {
+  background-color: #3a1e1c !important;
+}
+
+.crm-portal-shell[data-theme="dark"] [class*="text-red-"] {
+  color: #f5a6b4 !important;
+}
+
+.crm-portal-shell[data-theme="dark"] [class*="border-red-"] {
+  border-color: #75404b !important;
+}
+
+.crm-portal-shell[data-theme="dark"] [class*="bg-blue-50"] {
+  background-color: #172438 !important;
+}
+
+.crm-portal-shell[data-theme="dark"] [class*="text-blue-"] {
+  color: #b5d4ff !important;
+}
+
+.crm-portal-shell[data-theme="dark"] [class*="border-blue-"] {
+  border-color: #365477 !important;
+}
+
+.crm-portal-shell[data-theme="dark"] [class*="bg-sky-50"] {
+  background-color: #142b32 !important;
+}
+
+.crm-portal-shell[data-theme="dark"] [class*="text-sky-"] {
+  color: #a6e1f4 !important;
+}
+
+.crm-portal-shell[data-theme="dark"] [class*="border-sky-"] {
+  border-color: #356171 !important;
 }
 
 .crm-portal-shell[data-theme="dark"] input,
