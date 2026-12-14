@@ -9,6 +9,7 @@ import {
 import { lerArquivo, salvarArquivo } from "../../core/arquivos";
 import * as portal from "../portal";
 import * as d from "../financas/dados";
+import { cnpj_valido, cpf_valido } from "../financas/consulta_doc";
 import { NOME_ETAPA, statusKanbanValido } from "./etapas";
 import { ANDARES, MATERIAIS, OBRAS, URGENCIAS, dataBr, isoDate, jsonArray, temAndarObrigatorio } from "./solicitacao-format";
 import { assinaturaSolicitacao, limiteDuplicidade24h, solicitacaoDuplicadaEm24h } from "./deduplicacao";
@@ -482,9 +483,11 @@ export function registrar() {
     }
     const [orcamento, cotacoes, fornecedores] = s.empresa_slug && s.orcamento_id ? await Promise.all([
       q1("SELECT id, status, cotacao_vencedora_id, lancamento_ids FROM orc_orcamentos WHERE id = ? AND empresa_slug = ?", [s.orcamento_id, s.empresa_slug]),
-      q("SELECT c.*, p.nome AS fornecedor_nome, p.ativo AS fornecedor_ativo FROM orc_cotacoes c LEFT JOIN financas_pessoas p ON p.id = c.pessoa_id WHERE c.orcamento_id = ? ORDER BY c.id", [s.orcamento_id]),
-      q("SELECT id, nome FROM financas_pessoas WHERE empresa_slug = ? AND ativo = 1 AND tipo IN ('fornecedor', 'ambos') ORDER BY nome", [s.empresa_slug]),
+      q("SELECT c.*, p.nome AS fornecedor_nome, p.nome_fantasia AS fornecedor_nome_fantasia, p.ativo AS fornecedor_ativo FROM orc_cotacoes c LEFT JOIN financas_pessoas p ON p.id = c.pessoa_id WHERE c.orcamento_id = ? ORDER BY c.id", [s.orcamento_id]),
+      q("SELECT id, nome, nome_fantasia FROM financas_pessoas WHERE empresa_slug = ? AND ativo = 1 AND tipo IN ('fornecedor', 'ambos') ORDER BY nome", [s.empresa_slug]),
     ]) : [null, [], []];
+    const podeCadastrarFornecedor = Boolean(s.empresa_slug && (u.admin || await portal.pode_ver_modulo(u, s.empresa_slug, "financas")));
+    const args = request().args;
     return render_template("orcamentos/solicitacao.html", {
       ...layout,
       s: {
@@ -497,6 +500,10 @@ export function registrar() {
       comentarios_cliente, empresas_permitidas: empresasPermitidas, empresas_nomes: EMPRESA_NOME, orcamento, cotacoes, fornecedores,
       selecionada: s.cotacao_escolhida_id ? Number(s.cotacao_escolhida_id) : null,
       selecao_bloqueada: orcamento?.status === "lancado",
+      pode_cadastrar_fornecedor: podeCadastrarFornecedor,
+      proposta_salva: Number(args.get("salva", null, "int") || 0),
+      editar_proposta: Number(args.get("editar", null, "int") || 0),
+      abrir_nova_proposta: args.get("nova") === "1",
       proposta_moeda: d.moeda, proposta_valor_campo: d.valor_campo,
       urgencia_nome: URGENCIA_NOME,
     });
@@ -706,6 +713,114 @@ export function registrar() {
     } finally { await c.close(); }
     return redirectDetalhe(sid);
   });
+  post("orc_pub.criar_fornecedor_rapido", "/orcamentos/solicitacoes/<int:sid>/fornecedores/criar-rapido", async (sid: number) => {
+    const u = exigirAcessoFila(); portal.checar_csrf();
+    const s = await obterSolicitacao(sid);
+    if (!(await podeVerSolicitacao(u, s))) abort(403);
+    if (!s.empresa_slug || !s.orcamento_id) return jsonPrivado({ ok: false, mensagem: "Vincule a obra e crie o orçamento interno antes de cadastrar um fornecedor." }, 400);
+    if (!u.admin && !(await portal.pode_ver_modulo(u, s.empresa_slug, "financas"))) return jsonPrivado({ ok: false, mensagem: "Seu usuário precisa de acesso ao módulo Financeiro desta obra para cadastrar fornecedores." }, 403);
+
+    const form = request().form;
+    const nome = String(form.get("nome") || "").trim().slice(0, 160);
+    const nomeFantasia = String(form.get("nome_fantasia") || "").trim().slice(0, 160);
+    const documento = String(form.get("documento") || "").replace(/\D/g, "").slice(0, 14);
+    const email = String(form.get("email") || "").trim().slice(0, 160).toLowerCase();
+    const telefone = String(form.get("telefone") || "").trim().slice(0, 40);
+    const usarExistenteId = Number(form.get("usar_existente_id") || 0);
+    const confirmarNomeDuplicado = String(form.get("confirmar_nome_duplicado") || "") === "1";
+    if (!nome) return jsonPrivado({ ok: false, mensagem: "Informe o nome do fornecedor." }, 400);
+    if (documento && !((documento.length === 11 && cpf_valido(documento)) || (documento.length === 14 && cnpj_valido(documento)))) {
+      return jsonPrivado({ ok: false, mensagem: "CPF/CNPJ inválido. Confira os dígitos ou deixe o campo vazio." }, 400);
+    }
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return jsonPrivado({ ok: false, mensagem: "Confira o formato do e-mail." }, 400);
+
+    const nomeNormalizado = (v: string) => v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLocaleLowerCase("pt-BR");
+    const rotuloFornecedor = (p: any) => [String(p.nome || ""), String(p.nome_fantasia || "")]
+      .filter((v, i, a) => !!v && (i === 0 || nomeNormalizado(v) !== nomeNormalizado(a[0])))
+      .join(" · ");
+    const formatoFornecedor = (p: any, criado = false) => ({
+      id: Number(p.id), nome: String(p.nome || ""), nome_fantasia: String(p.nome_fantasia || ""),
+      rotulo: rotuloFornecedor(p), criado,
+    });
+    const c = await getConnection();
+    try {
+      const orc = (await c.execute("SELECT id FROM orc_orcamentos WHERE id = ? AND empresa_slug = ?", [s.orcamento_id, s.empresa_slug])).fetchone();
+      if (!orc) { await c.rollback(); return jsonPrivado({ ok: false, mensagem: "O orçamento interno vinculado não está disponível." }, 404); }
+
+      let existente: any = null;
+      if (usarExistenteId) {
+        existente = (await c.execute(
+          "SELECT id, nome, nome_fantasia, documento, tipo, ativo FROM financas_pessoas WHERE id = ? AND empresa_slug = ? FOR UPDATE",
+          [usarExistenteId, s.empresa_slug])).fetchone();
+        const corresponde = existente && (documento
+          ? String(existente.documento || "").replace(/\D/g, "") === documento
+          : nomeNormalizado(String(existente.nome || "")) === nomeNormalizado(nome));
+        if (!corresponde) {
+          await c.rollback();
+          return jsonPrivado({ ok: false, mensagem: "O cadastro selecionado não corresponde a este nome ou documento. Feche e tente novamente." }, 409);
+        }
+        if (Number(existente.ativo) !== 1) {
+          await c.rollback();
+          return jsonPrivado({ ok: false, mensagem: "Este cadastro está inativo. Ative-o no cadastro financeiro antes de usá-lo na proposta." }, 409);
+        }
+        if (existente.tipo === "cliente") {
+          await c.execute("UPDATE financas_pessoas SET tipo = 'ambos' WHERE id = ? AND empresa_slug = ?", [existente.id, s.empresa_slug]);
+          existente.tipo = "ambos";
+        }
+        const fantasiaAlternativa = nomeFantasia || (documento && nomeNormalizado(nome) !== nomeNormalizado(String(existente.nome || "")) ? nome : "");
+        if (fantasiaAlternativa && !String(existente.nome_fantasia || "").trim()) {
+          await c.execute("UPDATE financas_pessoas SET nome_fantasia = ? WHERE id = ? AND empresa_slug = ?", [fantasiaAlternativa, existente.id, s.empresa_slug]);
+          existente.nome_fantasia = fantasiaAlternativa;
+        }
+        await c.commit();
+        return jsonPrivado({ ok: true, fornecedor: formatoFornecedor(existente) });
+      }
+
+      if (documento) {
+        existente = (await c.execute(
+          "SELECT id, nome, nome_fantasia, documento, tipo, ativo FROM financas_pessoas WHERE empresa_slug = ? AND documento = ? ORDER BY id LIMIT 1 FOR UPDATE",
+          [s.empresa_slug, documento])).fetchone();
+        if (existente) {
+          await c.rollback();
+          const ativo = Number(existente.ativo) === 1;
+          return jsonPrivado({
+            ok: false, motivo: "documento", fornecedor: ativo ? formatoFornecedor(existente) : null,
+            mensagem: ativo
+              ? (existente.tipo === "cliente" ? "Este CPF/CNPJ já está na base como cliente. Se usar o cadastro existente, ele será marcado também como fornecedor." : "Este CPF/CNPJ já está cadastrado. Você pode usar o cadastro existente para evitar duplicidade.")
+              : "Este CPF/CNPJ já está cadastrado, mas o registro está inativo. Ative-o no cadastro financeiro antes de usar.",
+          }, 409);
+        }
+      } else {
+        existente = (await c.execute(
+          "SELECT id, nome, nome_fantasia, documento, tipo, ativo FROM financas_pessoas WHERE empresa_slug = ? AND lower(trim(nome)) = lower(?) ORDER BY id LIMIT 1 FOR UPDATE",
+          [s.empresa_slug, nome])).fetchone();
+        if (existente && !confirmarNomeDuplicado) {
+          await c.rollback();
+          return jsonPrivado({
+            ok: false, motivo: "nome", fornecedor: Number(existente.ativo) === 1 ? formatoFornecedor(existente) : null,
+            mensagem: Number(existente.ativo) === 1
+              ? "Já existe um cadastro com este nome. Você pode usá-lo ou confirmar que deseja criar outro fornecedor com o mesmo nome."
+              : "Já existe um cadastro inativo com este nome. Confira o cadastro financeiro antes de criar outro.",
+          }, 409);
+        }
+        if (existente && Number(existente.ativo) !== 1) {
+          await c.rollback();
+          return jsonPrivado({ ok: false, mensagem: "Já existe um cadastro inativo com este nome. Confira o cadastro financeiro antes de criar outro." }, 409);
+        }
+      }
+
+      const inserido = await c.execute(
+        "INSERT INTO financas_pessoas (empresa_slug, tipo, nome, nome_fantasia, documento, email, telefone, ativo, criado_em) " +
+        "VALUES (?, 'fornecedor', ?, ?, ?, ?, ?, 1, ?)",
+        [s.empresa_slug, nome, nomeFantasia, documento, email, telefone, d.agora_iso()]);
+      const novo = { id: Number(inserido.lastrowid), nome, nome_fantasia: nomeFantasia };
+      await c.commit();
+      return jsonPrivado({ ok: true, fornecedor: formatoFornecedor(novo, true) });
+    } catch (e) {
+      await c.rollback();
+      throw e;
+    } finally { await c.close(); }
+  });
   post("orc_pub.salvar_proposta", "/orcamentos/solicitacoes/<int:sid>/propostas/salvar", async (sid: number) => {
     const u = exigirAcessoFila(); portal.checar_csrf();
     const s = await obterSolicitacao(sid);
@@ -798,11 +913,11 @@ export function registrar() {
       }
       await c.commit();
       flash("Proposta salva. Ela só ficará visível ao cliente depois de ser disponibilizada.", "ok");
+      return redirectDetalhe(sid, "?salva=" + id + "#proposta-" + id);
     } catch (e) {
       await c.rollback();
       throw e;
     } finally { await c.close(); }
-    return redirectDetalhe(sid);
   });
   post("orc_pub.remover_arquivo_proposta", "/orcamentos/solicitacoes/<int:sid>/propostas/<int:cid>/arquivo/<int:aid>/remover", async (sid: number, cid: number, aid: number) => {
     const u = exigirAcessoFila(); portal.checar_csrf();
@@ -924,10 +1039,10 @@ export function registrar() {
   });
 }
 
-function redirectDetalhe(sid: number) {
+function redirectDetalhe(sid: number, sufixo = "") {
   const r = makeResponse("");
   r.status = 303;
-  r.headers.set("Location", "/erp/orcamentos/solicitacoes/" + sid);
+  r.headers.set("Location", "/erp/orcamentos/solicitacoes/" + sid + sufixo);
   return r;
 }
 function exigirAcessoFila() {
