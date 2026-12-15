@@ -15,6 +15,7 @@ const source=await readFile(new URL("../../src/app/api/crm/[escopo]/route.ts",im
 function route(access) {return compile(source,{
  "@/services/crm-scope.server":{requireCrmScope:access,crmDatabaseError:error=>{throw new PortalError(error?.code==="42501"?403:503,"crm_scope_forbidden");}},
  "@/services/portal.service":{PortalError},"@/lib/crm/scope":scope,"@/lib/commercial/http":http,
+ "@/lib/crm/redact-sensitive-text":{redactCrmTextPayload:payload=>payload},
 });}
 const context={params:Promise.resolve({escopo:"cred"})};
 const request=(body,origin="http://localhost:3999")=>new Request("http://localhost:3999/api/crm/cred",{method:"POST",headers:{origin,"Content-Type":"application/json"},body:JSON.stringify(body)});
