@@ -559,7 +559,7 @@ export function CrmExecutiveDashboard({ context }: { context: CrmScopeContext })
           <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--crm-muted)]">
             Leads, valores e conversões acompanhados por etapa, produto e filial.
           </p>
-          {context.general || context.scope === "cred" ? (
+          {context.scope === "cred" ? (
             <p className="mt-2 max-w-3xl text-xs leading-5 text-[var(--crm-muted)]">
               A Cazu registra a intenção e a qualificação; o especialista confere os dados e conclui a venda no sistema oficial da Servopa. Documentos são opcionais nesta etapa do Portal.
             </p>

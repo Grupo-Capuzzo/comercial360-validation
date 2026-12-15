@@ -27,6 +27,28 @@ export async function GET(request: Request, { params }: Context) {
       if (result.error) crmDatabaseError(result.error);
       return Response.json({ rows: [result.data], next: null }, { headers });
     }
+    if (kind === "ceo_summary") {
+      if (escopo !== "geral") throw new PortalError(403, "crm_scope_forbidden");
+      const start = url.searchParams.get("start");
+      const end = url.searchParams.get("end");
+      const branches = url.searchParams.getAll("branch");
+      const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+      if ((start && !datePattern.test(start)) || (end && !datePattern.test(end))) {
+        throw new PortalError(400, "invalid_dashboard_period");
+      }
+      const result = await db.schema("api_comercial").rpc("crm_resumo_executivo_grupo", {
+        p_data_inicio: start || null,
+        p_data_fim: end || null,
+        p_filiais: branches.length ? branches : null,
+      });
+      if (result.error) crmDatabaseError(result.error);
+      return Response.json({ rows: result.data ? [result.data] : [], next: null }, { headers });
+    }
+    if (kind === "threads") {
+      const result = await db.schema("api_comercial").rpc("crm_escopo_interacoes", { p_escopo: escopo });
+      if (result.error) crmDatabaseError(result.error);
+      return Response.json({ rows: result.data ? [result.data] : [], next: null }, { headers });
+    }
     if (kind === "registered_contracts") {
       const result = await db.schema("api_comercial").rpc("crm_escopo_contratos_registrados", { p_escopo: escopo });
       if (result.error) crmDatabaseError(result.error);

@@ -1,6 +1,7 @@
 /** Material interno entregue pela gestão. A leitura sempre passa pela autenticação do ERP. */
 export const MANUAIS = [
   { id: "grupo", empresa_slug: "", titulo: "Comece aqui · Onboarding do Grupo Capuzzo", descricao: "História, liderança, empresas, cultura, postura profissional e primeiros passos no Grupo.", cliente: "Grupo Capuzzo" },
+  { id: "formula-patrimonial", empresa_slug: "cred", titulo: "Fórmula Patrimonial · Formação comercial Capuzzo Cred", descricao: "Curso interativo com nove módulos, laboratório de vendas, testes e consulta às fontes para praticar o atendimento.", cliente: "Capuzzo Cred" },
   { id: "ether-nexus", empresa_slug: "ethernexus", titulo: "Ether Nexus · Onboarding e operações financeiras", descricao: "13 procedimentos: conciliação, contas, cobranças, compras, relatórios e fechamento.", cliente: "Ether Nexus" },
   { id: "hortstufas", empresa_slug: "hortstufas", titulo: "Hortstufas · Do campo ao controle financeiro", descricao: "Vendas, recebimentos, documentos, folha, caixa e a comunicação entre campo, financeiro e sócios.", cliente: "Hortstufas" },
   { id: "terceiriza-facil", empresa_slug: "terceiriza", titulo: "Terceiriza Fácil · Manual de equipe e operações", descricao: "Pessoas, ferramentas, rotina e 14 processos do BPO e do financeiro interno.", cliente: "Equipe e operação interna" },
