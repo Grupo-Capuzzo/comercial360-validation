@@ -1,6 +1,7 @@
 import { requireCrmScope, crmDatabaseError } from "@/services/crm-scope.server";
 import { PortalError } from "@/services/portal.service";
 import { readKinds, actions, parsePage, validScope, type ReadKind } from "@/lib/crm/scope";
+import { redactCrmTextPayload } from "@/lib/crm/redact-sensitive-text";
 import { readJson } from "@/lib/commercial/http";
 
 const headers = { "Cache-Control": "private, no-store", Vary: "Cookie" };
@@ -59,7 +60,10 @@ export async function POST(request: Request, { params }: Context) {
     if (context && (!context.mapped || !context.can_write)) {
       throw new PortalError(context.mapped ? 403 : 409, context.mapped ? "crm_write_forbidden" : "company_mapping_pending");
     }
-    const result = await db.schema("api_comercial").rpc("crm_escopo_operar", { p_escopo: escopo, p_acao: body.action, p_dados: body.payload });
+    const payload = redactCrmTextPayload(body.payload as Record<string, unknown>);
+    const result = body.action === "crm_criar_nota"
+      ? await db.schema("api_comercial").rpc("crm_escopo_criar_nota", { p_escopo: escopo, p_dados: payload })
+      : await db.schema("api_comercial").rpc("crm_escopo_operar", { p_escopo: escopo, p_acao: body.action, p_dados: payload });
     if (result.error) crmDatabaseError(result.error);
     return Response.json({ id: result.data }, { headers });
   } catch (error) { return failure(error); }
