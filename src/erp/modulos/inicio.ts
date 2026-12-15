@@ -235,7 +235,7 @@ export function registrar() {
     const manual = MANUAIS.find((m) => m.id === id);
     if (!manual) abort(404);
     if (manual.empresa_slug && !(await empresas_do_operador(user)).some((e) => e.slug === manual.empresa_slug)) abort(403);
-    return manual;
+    return { ...manual, interativo: id === "formula-patrimonial" };
   }
 
   get("portal_treinamento_manual", "/treinamentos/manuais/<manual>", async (id: string) => {
@@ -249,7 +249,10 @@ export function registrar() {
     if (!html) abort(404);
     const resposta = sendFile(html, { mimetype: "text/html; charset=utf-8", as_attachment: false });
     // Isola os HTMLs fornecidos, inclusive se alguma marcação não for removida na importação.
-    resposta.headers.set("Content-Security-Policy", "default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'; sandbox allow-popups allow-popups-to-escape-sandbox");
+    const politica = id === "formula-patrimonial"
+      ? "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; font-src data:; connect-src 'none'; media-src data:; object-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'; sandbox allow-scripts allow-popups"
+      : "default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'; sandbox allow-popups allow-popups-to-escape-sandbox";
+    resposta.headers.set("Content-Security-Policy", politica);
     resposta.headers.set("Cache-Control", "private, no-store");
     resposta.headers.set("X-Content-Type-Options", "nosniff");
     resposta.headers.set("Referrer-Policy", "no-referrer");

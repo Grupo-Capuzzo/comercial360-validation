@@ -6,9 +6,13 @@
     <div class="eyebrow-line"><a href="{{ url_for('portal_treinamentos') }}">Treinamentos</a> · {{ manual.cliente }}</div>
     <h1>{{ manual.titulo }}</h1>
     <p>{{ manual.descricao }}</p>
-    <p>Use o índice do manual para navegar. Para localizar um termo, abra a leitura completa e use Ctrl+F.</p>
+    {% if manual.interativo %}<p>Escolha seu nome para iniciar. São nove módulos com exercícios, testes e laboratório de vendas. O progresso vale nesta sessão do Portal; ao recarregar, ele reinicia.</p>
+    {% else %}<p>Use o índice do manual para navegar. Para localizar um termo, abra a leitura completa e use Ctrl+F.</p>{% endif %}
   </div>
-  <a class="btn-pill outline" href="{{ url_for('portal_treinamento_manual_conteudo', manual=manual.id) }}" target="_blank" rel="noopener">{{ ic('open_in_new') }} Leitura completa</a>
+  <div class="flex flex-wrap gap-2">
+    {% if manual.id == 'formula-patrimonial' %}<a class="btn-pill" href="/treinamentos/capuzzo-cred/apresentacao-ao-cliente.pdf" download>{{ ic('download') }} Baixar apresentação ao cliente (PDF)</a>{% endif %}
+    <a class="btn-pill outline" href="{{ url_for('portal_treinamento_manual_conteudo', manual=manual.id) }}" target="_blank" rel="noopener">{{ ic('open_in_new') }} Leitura completa</a>
+  </div>
 </section>
-<iframe title="{{ manual.titulo }}" src="{{ url_for('portal_treinamento_manual_conteudo', manual=manual.id) }}" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" style="width:100%;height:calc(100vh - 230px);min-height:650px;border:1px solid var(--line);border-radius:18px;background:#fff"></iframe>
+<iframe title="{{ manual.titulo }}" src="{{ url_for('portal_treinamento_manual_conteudo', manual=manual.id) }}" sandbox="{{ 'allow-scripts allow-popups' if manual.interativo else 'allow-popups allow-popups-to-escape-sandbox' }}" referrerpolicy="no-referrer" style="width:100%;height:calc(100vh - 230px);min-height:650px;border:1px solid var(--line);border-radius:18px;background:#fff"></iframe>
 {% endblock %}
