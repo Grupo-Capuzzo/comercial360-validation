@@ -10,7 +10,7 @@ export function validScope(value: string) {
 }
 export const readKinds = ["pipeline", "opportunities", "tasks", "interactions", "clients", "birthdays", "products", "leads", "dashboard", "executive", "registered_contracts", "notifications"] as const;
 export type ReadKind = typeof readKinds[number];
-export const actions = ["crm_mover_oportunidade", "crm_atualizar_oportunidade", "crm_criar_tarefa", "crm_concluir_tarefa", "crm_excluir_oportunidade", "crm_excluir_tarefa", "lead_create", "lead_status", "lead_criar_oportunidade", "lead_delete"] as const;
+export const actions = ["crm_mover_oportunidade", "crm_atualizar_oportunidade", "crm_criar_tarefa", "crm_criar_nota", "crm_concluir_tarefa", "crm_excluir_oportunidade", "crm_excluir_tarefa", "lead_create", "lead_status", "lead_criar_oportunidade", "lead_delete"] as const;
 export function parsePage(value: string | null) {
   if (value === null) return 0;
   if (!/^\d{1,6}$/.test(value)) throw new Error("invalid_page");

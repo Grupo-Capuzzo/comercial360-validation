@@ -12,7 +12,9 @@ import {
 
 import {
   completeCrmTask as completeCrmTaskScoped,
+  createCrmNote as createCrmNoteScoped,
   createCrmTask as createCrmTaskScoped,
+  CRM_LOSS_REASONS,
   deleteCrmTask as deleteCrmTaskScoped,
   deleteOpportunity as deleteOpportunityScoped,
   loadCrm as loadCrmScoped,
@@ -25,6 +27,7 @@ import type {
   CrmPipelineRow,
   CrmTaskRow,
 } from "@/types/database";
+import type { CrmLossReason } from "@/services/crm.service";
 
 const currencyFormatter = new Intl.NumberFormat("pt-BR", {
   style: "currency",
@@ -80,6 +83,23 @@ function toDateTimeLocal(value: string | null | undefined) {
 
 type TaskDueState = "atrasada" | "hoje" | "agendada" | "sem_prazo" | "concluida";
 type TaskQueueFilter = "pendentes" | "atrasadas" | "hoje" | "sem_prazo" | "concluidas";
+type PendingLoss = {
+  opportunity: CrmOpportunityRow;
+  stage: CrmPipelineRow;
+  reason: CrmLossReason | "";
+  observation: string;
+  noteSaved?: boolean;
+};
+
+const lossReasonGuidance: Record<CrmLossReason, string> = {
+  "Sem resposta": "O cliente parou de responder.",
+  "Parcela ou valor": "O valor não coube para o cliente.",
+  "Fechou com concorrente": "Contratou em outro lugar.",
+  "Sem interesse": "Desistiu ou não quer o produto.",
+  "Crédito não aprovado": "A análise foi recusada.",
+  "Contato errado": "O número não é da pessoa.",
+  Outro: "Nenhum dos motivos anteriores descreve o caso. Registre o contexto em uma nota.",
+};
 
 function isCompletedCrmTask(task: Pick<CrmTaskRow, "status">) {
   const normalized = task.status
@@ -119,6 +139,7 @@ export function CrmPage() {
   const scope = useCrmScope();
   const { can_write, can_delete } = useCrmPermissions();
   const moveOpportunity = (input: Parameters<typeof moveOpportunityScoped>[0]) => moveOpportunityScoped(input, scope);
+  const createCrmNote = (input: Parameters<typeof createCrmNoteScoped>[0]) => createCrmNoteScoped(input, scope);
   const updateOpportunity = (input: Parameters<typeof updateOpportunityScoped>[0]) => updateOpportunityScoped(input, scope);
   const createCrmTask = (input: Parameters<typeof createCrmTaskScoped>[0]) => createCrmTaskScoped(input, scope);
   const completeCrmTask = (input: Parameters<typeof completeCrmTaskScoped>[0]) => completeCrmTaskScoped(input, scope);
@@ -151,6 +172,7 @@ export function CrmPage() {
 
   const [deletingOpportunityId, setDeletingOpportunityId] =
     useState<string | null>(null);
+  const [lossDialog, setLossDialog] = useState<PendingLoss | null>(null);
 
   const [query, setQuery] = useState("");
   const [product, setProduct] = useState("todos");
@@ -446,59 +468,85 @@ export function CrmPage() {
       return errorMessage;
     }
 
-    let lossReason: string | undefined;
-
     if (newStage.tipo === "perdida") {
-      const reason = window.prompt(
-        `Informe o motivo da perda de "${opportunity.titulo}":`,
-      );
-
-      if (reason === null) {
-        return null;
-      }
-
-      if (!reason.trim()) {
-        const errorMessage = "O motivo da perda é obrigatório.";
-        setError(errorMessage);
-        return errorMessage;
-      }
-
-      lossReason = reason.trim();
+      setError(null);
+      setLossDialog({ opportunity, stage: newStage, reason: "", observation: "" });
+      return null;
     }
 
-    const previousOpportunities =
-      opportunities;
+    return persistOpportunityMove(opportunity, newStage);
+  }
 
-    setMovingOpportunityId(
-      opportunity.oportunidade_id,
+  async function confirmLoss() {
+    if (!lossDialog || movingOpportunityId) return;
+    if (!lossDialog.reason) {
+      setError("Selecione o motivo da perda.");
+      return;
+    }
+    if (lossDialog.reason === "Outro" && !lossDialog.observation.trim()) {
+      setError("Descreva o motivo em uma nota para selecionar ‘Outro’.");
+      return;
+    }
+
+    const result = await persistOpportunityMove(
+      lossDialog.opportunity,
+      lossDialog.stage,
+      lossDialog.reason,
+      lossDialog.observation.trim(),
+      Boolean(lossDialog.noteSaved),
     );
+    if (!result) setLossDialog(null);
+  }
 
+  async function persistOpportunityMove(
+    opportunity: CrmOpportunityRow,
+    newStage: CrmPipelineRow,
+    lossReason?: CrmLossReason,
+    lossObservation?: string,
+    noteAlreadySaved = false,
+  ): Promise<string | null> {
+    const previousOpportunities = opportunities;
+
+    setMovingOpportunityId(opportunity.oportunidade_id);
     setError(null);
     setMessage(null);
 
-    setOpportunities((current) =>
-      current.map((item) =>
-        item.oportunidade_id ===
-        opportunity.oportunidade_id
-          ? {
-              ...item,
-              etapa_id: newStage.etapa_id,
-              etapa_codigo: newStage.codigo,
-              etapa_nome: newStage.nome,
-              etapa_ordem: newStage.ordem,
-              etapa_tipo: newStage.tipo,
-              probabilidade:
-                newStage.probabilidade_padrao ?? 0,
-              motivo_perda:
-                newStage.tipo === "perdida"
-                  ? lossReason ?? null
-                  : null,
-            }
-          : item,
-      ),
-    );
+    let noteSaved = noteAlreadySaved;
 
     try {
+      if (lossReason === "Outro" && lossObservation && !noteAlreadySaved) {
+        const note = await createCrmNote({
+          oportunidadeId: opportunity.oportunidade_id,
+          conteudo: `Observação de encerramento (motivo Outro):\n${lossObservation}`,
+        });
+        if (!note.ok) {
+          const errorMessage = note.error || "Não foi possível salvar a observação como nota.";
+          setError(errorMessage);
+          return errorMessage;
+        }
+        noteSaved = true;
+        setLossDialog((current) => current?.opportunity.oportunidade_id === opportunity.oportunidade_id
+          ? { ...current, noteSaved: true }
+          : current);
+      }
+
+      setOpportunities((current) =>
+        current.map((item) =>
+          item.oportunidade_id === opportunity.oportunidade_id
+            ? {
+                ...item,
+                etapa_id: newStage.etapa_id,
+                etapa_codigo: newStage.codigo,
+                etapa_nome: newStage.nome,
+                etapa_ordem: newStage.ordem,
+                etapa_tipo: newStage.tipo,
+                probabilidade: newStage.probabilidade_padrao ?? 0,
+                motivo_perda: newStage.tipo === "perdida" ? lossReason ?? null : null,
+              }
+            : item,
+        ),
+      );
+
       const result =
         await moveOpportunity({
           oportunidadeId:
@@ -510,11 +558,8 @@ export function CrmPage() {
         });
 
       if (!result.ok) {
-        setOpportunities(
-          previousOpportunities,
-        );
-
-        const errorMessage = result.error || "Não foi possível movimentar a oportunidade.";
+        setOpportunities(previousOpportunities);
+        const errorMessage = `${result.error || "Não foi possível movimentar a oportunidade."}${noteSaved ? " A observação já foi salva como nota." : ""}`;
         setError(errorMessage);
         return errorMessage;
       }
@@ -526,13 +571,10 @@ export function CrmPage() {
       await refresh();
       return null;
     } catch (err) {
-      setOpportunities(
-        previousOpportunities,
-      );
-
-      const errorMessage = err instanceof Error
+      setOpportunities(previousOpportunities);
+      const errorMessage = `${err instanceof Error
         ? err.message
-        : "Erro inesperado ao movimentar a oportunidade.";
+        : "Erro inesperado ao movimentar a oportunidade."}${noteSaved ? " A observação já foi salva como nota." : ""}`;
       setError(errorMessage);
       return errorMessage;
     } finally {
@@ -1482,6 +1524,84 @@ export function CrmPage() {
           </>
         )}
       </section>) : null}
+
+      {lossDialog ? (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/55 p-4"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !movingOpportunityId) setLossDialog(null);
+          }}
+        >
+          <section
+            aria-labelledby="crm-loss-title"
+            aria-modal="true"
+            className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl sm:p-6"
+            role="dialog"
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-rose-700">Encerramento da oportunidade</p>
+                <h2 className="mt-1 text-xl font-semibold text-[var(--navy)]" id="crm-loss-title">Por que a oportunidade foi perdida?</h2>
+                <p className="mt-2 text-sm text-slate-600">{lossDialog.opportunity.titulo}</p>
+              </div>
+              <button
+                aria-label="Fechar"
+                className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-800 disabled:opacity-50"
+                disabled={Boolean(movingOpportunityId)}
+                onClick={() => setLossDialog(null)}
+                type="button"
+              >×</button>
+            </div>
+
+            <label className="mt-5 block text-sm font-semibold text-slate-800" htmlFor="crm-loss-reason">Motivo da perda</label>
+            <select
+              autoFocus
+              className="input mt-2"
+              disabled={Boolean(movingOpportunityId) || Boolean(lossDialog.noteSaved)}
+              id="crm-loss-reason"
+              onChange={(event) => setLossDialog((current) => current ? { ...current, reason: event.target.value as CrmLossReason | "" } : current)}
+              value={lossDialog.reason}
+            >
+              <option value="">Selecione um motivo</option>
+              {CRM_LOSS_REASONS.map((reason) => <option key={reason} value={reason}>{reason}</option>)}
+            </select>
+            {lossDialog.reason ? <p className="mt-2 text-xs leading-5 text-slate-600">{lossReasonGuidance[lossDialog.reason]}</p> : null}
+
+            {lossDialog.reason === "Outro" ? (
+              <div className="mt-4">
+                <label className="block text-sm font-semibold text-slate-800" htmlFor="crm-loss-observation">Observação que ficará registrada como nota</label>
+                <textarea
+                  className="input mt-2 min-h-28 resize-y py-3"
+                  disabled={Boolean(movingOpportunityId) || Boolean(lossDialog.noteSaved)}
+                  id="crm-loss-observation"
+                  maxLength={2000}
+                  onChange={(event) => setLossDialog((current) => current ? { ...current, observation: event.target.value } : current)}
+                  placeholder="Descreva por que nenhum dos outros motivos se aplica."
+                  required
+                  value={lossDialog.observation}
+                />
+                {lossDialog.noteSaved ? <p className="mt-1 text-xs font-medium text-emerald-700">Nota salva. Se o encerramento falhar, tente confirmar novamente sem duplicar a nota.</p> : null}
+                <p className="mt-1 text-right text-xs text-slate-500">{lossDialog.observation.length}/2000</p>
+              </div>
+            ) : null}
+
+            <div className="mt-6 flex flex-wrap justify-end gap-2">
+              <button
+                className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                disabled={Boolean(movingOpportunityId)}
+                onClick={() => setLossDialog(null)}
+                type="button"
+              >Cancelar</button>
+              <button
+                className="rounded-xl bg-rose-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-rose-800 disabled:cursor-not-allowed disabled:opacity-50"
+                disabled={!lossDialog.reason || (lossDialog.reason === "Outro" && !lossDialog.observation.trim()) || Boolean(movingOpportunityId)}
+                onClick={() => void confirmLoss()}
+                type="button"
+              >{movingOpportunityId ? "Salvando..." : "Confirmar perda"}</button>
+            </div>
+          </section>
+        </div>
+      ) : null}
 
       <style jsx>{`
         .crm-board-scroll {

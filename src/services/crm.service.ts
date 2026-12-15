@@ -48,6 +48,7 @@ async function callCrmRpc(
     | "crm_mover_oportunidade"
     | "crm_atualizar_oportunidade"
     | "crm_criar_tarefa"
+    | "crm_criar_nota"
     | "crm_concluir_tarefa"
     | "crm_excluir_oportunidade"
     | "crm_excluir_tarefa",
@@ -64,10 +65,13 @@ async function callCrmRpc(
 export async function moveOpportunity(input: {
   oportunidadeId: string;
   etapaCodigo: string;
-  motivoPerda?: string;
+  motivoPerda?: CrmLossReason;
 }, scope = "geral") {
   if (input.etapaCodigo.toUpperCase() === "FECHADO") {
     return { ok: false, oportunidadeId: null, error: "Conclua a formalização contratual para fechar e disponibilizar o output comercial." };
+  }
+  if (input.etapaCodigo.toUpperCase() === "PERDIDO" && !isCrmLossReason(input.motivoPerda)) {
+    return { ok: false, oportunidadeId: null, error: "Selecione um motivo de perda válido." };
   }
   const payload: Record<string, Json> = {
     oportunidade_id: input.oportunidadeId,
@@ -87,6 +91,45 @@ export async function moveOpportunity(input: {
   return {
     ok: result.ok,
     oportunidadeId: result.id,
+    error: result.error,
+  };
+}
+
+export const CRM_LOSS_REASONS = [
+  "Sem resposta",
+  "Parcela ou valor",
+  "Fechou com concorrente",
+  "Sem interesse",
+  "Crédito não aprovado",
+  "Contato errado",
+  "Outro",
+] as const;
+
+export type CrmLossReason = (typeof CRM_LOSS_REASONS)[number];
+
+export function isCrmLossReason(value: unknown): value is CrmLossReason {
+  return CRM_LOSS_REASONS.some((reason) => reason === value);
+}
+
+export async function createCrmNote(input: {
+  oportunidadeId: string;
+  conteudo: string;
+}, scope = "geral") {
+  const content = input.conteudo.trim();
+  if (!content) return { ok: false, noteId: null, error: "A nota não pode ficar vazia." };
+
+  const result = await callCrmRpc(
+    "crm_criar_nota",
+    {
+      oportunidade_id: input.oportunidadeId,
+      conteudo: content,
+    },
+    scope,
+  );
+
+  return {
+    ok: result.ok,
+    noteId: result.id,
     error: result.error,
   };
 }
