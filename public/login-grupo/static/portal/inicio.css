@@ -133,10 +133,9 @@ a.ini-linha:hover { background: color-mix(in srgb, var(--accent) 9%, transparent
 .tr-acoes .tr-admin { display: flex; gap: .2rem; margin-left: auto; align-items: center; }
 #tr-emp { max-width: 100%; overflow-x: auto; }
 #tr-emp .chip, #tr-cat .chip { white-space: nowrap; }
-@media (max-width: 1500px) {
+@media (min-width: 1281px) and (max-width: 1500px) {
   .tb-nav a.tb-btn[href*="central"] .lbl, .tb-nav a.tb-btn[href*="admin"] .lbl, .tb-nav .tb-tema .lbl { display: none; }
 }
-@media (max-width: 980px) { .tb-nav .tb-btn .lbl { display: none; } }
 
 /* Treinamentos: empresas → 3 etapas */
 .tr-etapas-leg { display: flex; gap: .5rem; flex-wrap: wrap; }
