@@ -16,13 +16,15 @@
       --font-head:'{{ t.font_head }}', 'Poppins', 'Segoe UI', sans-serif;
     }
   </style>
-  <link rel="stylesheet" href="{{ url_for('static', filename='portal/portal.css') }}?v=3">
+  <link rel="stylesheet" href="{{ url_for('static', filename='portal/portal.css') }}?v=4">
   <link rel="stylesheet" href="{{ url_for('static', filename='portal/tema.css') }}?v=2">
   <script>try { if (localStorage.getItem('tema') === 'escuro') document.documentElement.setAttribute('data-tema', 'escuro'); } catch (e) {}</script>
   <link rel="stylesheet" href="{{ url_for('static', filename='portal/inicio.css') }}?v=5">
   {% block head %}{% endblock %}
 </head>
 <body class="{% block body_class %}{% endblock %}">
+<div aria-label="Carregando página" class="portal-route-progress" role="progressbar"><span></span></div>
+<span aria-live="polite" class="portal-sr-only" id="portal-route-status" role="status"></span>
 {% block topbar %}{% if portal_user %}
 <header class="topbar">
   <div class="topbar-in">
@@ -115,6 +117,36 @@
 })();
 </script>
 <script>
+/* Dá retorno imediato nos links que abrem outra tela, mesmo quando o servidor demora. */
+(function () {
+  var timer, status = document.getElementById('portal-route-status');
+  function clear() {
+    document.body.classList.remove('portal-navigating');
+    document.body.removeAttribute('aria-busy');
+    var main = document.querySelector('main');
+    if (main) main.removeAttribute('aria-busy');
+    if (status) status.textContent = '';
+    clearTimeout(timer);
+  }
+  document.addEventListener('click', function (e) {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    var a = e.target.closest && e.target.closest('a[href]');
+    if (!a || a.target || a.hasAttribute('download') || a.getAttribute('href').startsWith('#')) return;
+    var destination;
+    try { destination = new URL(a.href, location.href); } catch (err) { return; }
+    if (destination.origin !== location.origin || (destination.pathname === location.pathname && destination.search === location.search)) return;
+    document.body.classList.add('portal-navigating');
+    document.body.setAttribute('aria-busy', 'true');
+    var main = document.querySelector('main');
+    if (main) main.setAttribute('aria-busy', 'true');
+    if (status) status.textContent = 'Abrindo ' + (a.getAttribute('aria-label') || a.textContent.trim() || 'a próxima página') + '…';
+    clearTimeout(timer);
+    timer = setTimeout(clear, 20000);
+  }, true);
+  window.addEventListener('pageshow', clear);
+})();
+</script>
+<script>
 /* Evita salvar duas vezes: depois do primeiro clique, o formulário fica travado até a página responder. */
 (function () {
   document.addEventListener('submit', function (e) {
@@ -123,15 +155,21 @@
     if (f.dataset.enviando) { e.preventDefault(); return; }
     setTimeout(function () { if (e.defaultPrevented) return;
       f.dataset.enviando = '1';
+      f.setAttribute('aria-busy', 'true');
       f.querySelectorAll('button[type=submit], button:not([type]), input[type=submit]').forEach(function (b) {
-        b.disabled = true; b.style.opacity = '.6'; b.style.cursor = 'wait';
+        b.disabled = true; b.setAttribute('aria-busy', 'true'); b.classList.add('portal-is-submitting');
+        if (b.tagName === 'INPUT') { b.dataset.labelOriginal = b.value; b.value = 'Enviando…'; }
       });
     }, 0);
   });
   window.addEventListener('pageshow', function () {
     document.querySelectorAll('form[data-enviando]').forEach(function (f) {
       delete f.dataset.enviando;
-      f.querySelectorAll('button, input[type=submit]').forEach(function (b) { b.disabled = false; b.style.opacity = ''; b.style.cursor = ''; });
+      f.removeAttribute('aria-busy');
+      f.querySelectorAll('button, input[type=submit]').forEach(function (b) {
+        b.disabled = false; b.removeAttribute('aria-busy'); b.classList.remove('portal-is-submitting');
+        if (b.tagName === 'INPUT' && b.dataset.labelOriginal) { b.value = b.dataset.labelOriginal; delete b.dataset.labelOriginal; }
+      });
     });
   });
 })();

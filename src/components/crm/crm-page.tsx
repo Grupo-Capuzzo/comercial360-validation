@@ -1069,8 +1069,24 @@ export function CrmPage() {
       ) : null}
 
       {workspaceView === "pipeline" && (loading ? (
-        <section className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
-          Carregando CRM...
+        <section aria-busy="true" aria-live="polite" className="rounded-2xl border border-[var(--crm-border)] bg-[var(--crm-surface)] p-5 text-[var(--brand-text)] sm:p-7" role="status">
+          <div className="flex items-center gap-3">
+            <span aria-hidden="true" className="h-5 w-5 animate-spin rounded-full border-2 border-[var(--brand-accent)] border-r-transparent" />
+            <div>
+              <p className="text-sm font-semibold">Carregando oportunidades e tarefas…</p>
+              <p className="mt-1 text-xs text-[var(--crm-muted)]">Preparando etapas, prazos e próximos contatos.</p>
+            </div>
+          </div>
+          <div aria-hidden="true" className="mt-6 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {[0, 1, 2].map((item) => (
+              <div className="rounded-xl border border-[var(--crm-border)] p-4" key={item}>
+                <span className="block h-3 w-2/5 animate-pulse rounded bg-[var(--crm-border)]" />
+                <span className="mt-4 block h-3 w-4/5 animate-pulse rounded bg-[var(--crm-border)]" />
+                <span className="mt-2 block h-3 w-3/5 animate-pulse rounded bg-[var(--crm-border)]" />
+                <span className="mt-6 block h-12 animate-pulse rounded-lg bg-[var(--crm-border)]" />
+              </div>
+            ))}
+          </div>
         </section>
       ) : pipelineView === "lista" ? (
         <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">

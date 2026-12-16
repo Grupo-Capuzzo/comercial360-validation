@@ -379,3 +379,44 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent-dark); widt
   .tb-nav .op-crono { grid-column: 1; width: 100%; }
   .tb-nav .op-crono .op-crono-txt { flex: 1; min-width: 0; }
 }
+
+/* Shared comfort rules: readable labels, predictable controls and focus. */
+.btn-pill { min-width: 0; min-height: 44px; padding: .68rem 1.15rem; }
+.topbar-in { width: min(100%, 1600px); }
+.tb-brand { min-width: 0; }
+.tb-name { min-width: 0; }
+.tb-name b { max-width: min(42vw, 430px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tb-btn { min-height: 42px; }
+:is(a, button, input, select, textarea):focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.tb-menu__trigger { font-weight: 650; }
+.tb-nav-panel { scrollbar-gutter: stable; }
+
+@media (max-width: 1280px) {
+  .topbar-in { flex-wrap: wrap; }
+  .tb-nav-panel { width: min(92vw, 460px); }
+  .tb-nav > .tb-btn { min-height: 46px; }
+}
+
+@media (max-width: 640px) {
+  .topbar-in { padding: .6rem .85rem; }
+  .tb-name b { max-width: calc(100vw - 9rem); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
+}
+
+.portal-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+.portal-route-progress { position: fixed; inset: 0 0 auto; z-index: 1000; height: 3px; overflow: hidden; opacity: 0; pointer-events: none; transition: opacity .12s ease; }
+.portal-route-progress > span { display: block; width: 42%; height: 100%; transform: translateX(-110%); background: var(--accent); }
+.portal-navigating .portal-route-progress { opacity: 1; }
+.portal-navigating .portal-route-progress > span { animation: portal-route-progress 1.1s ease-in-out infinite; }
+.portal-is-submitting { cursor: wait !important; }
+.portal-is-submitting::after { content: ""; display: inline-block; width: .9rem; height: .9rem; margin-left: .55rem; vertical-align: -.12rem; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: portal-form-spin .7s linear infinite; }
+@keyframes portal-route-progress { 0% { transform: translateX(-110%); } 65% { transform: translateX(160%); } 100% { transform: translateX(310%); } }
+@keyframes portal-form-spin { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .portal-route-progress > span,
+  .portal-is-submitting::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
+}

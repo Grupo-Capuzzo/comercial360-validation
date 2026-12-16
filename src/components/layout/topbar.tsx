@@ -4,12 +4,13 @@ export function Topbar({ onMenuOpen }: { onMenuOpen: () => void }) {
   return (
     <header className="sticky top-0 z-30 flex h-[72px] items-center gap-4 border-b border-slate-200/80 bg-white/88 px-4 backdrop-blur-xl sm:px-6 lg:px-8">
       <button
-        aria-label="Abrir navegação"
-        className="grid h-10 w-10 place-items-center rounded-xl border border-slate-200 text-slate-600 lg:hidden"
+        aria-label="Abrir menu de navegação"
+        className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-200 px-3 text-slate-700 transition hover:border-[var(--gold)] hover:bg-amber-50/70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--gold)] lg:hidden"
         onClick={onMenuOpen}
         type="button"
       >
         <Icon className="h-5 w-5" name="menu" />
+        <span className="text-sm font-semibold">Menu</span>
       </button>
 
       <div className="relative hidden w-full max-w-md sm:block">

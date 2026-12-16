@@ -307,10 +307,86 @@
   .portal-app .wrap { padding: 0 1rem 2.5rem; }
   .portal-app .topbar-in { padding: .65rem 1rem; }
   .portal-app .tb-brand img.brand { height: 26px; }
-  .portal-app .tb-btn .lbl, .portal-app .tb-user .who, .portal-app .tb-name small { display: none; }
-  .portal-app .tb-btn { padding: .45rem; }
+  .portal-app .tb-user .who, .portal-app .tb-name small { display: none; }
   .portal-app .grid, .portal-app .mods, .portal-app .checks { grid-template-columns: 1fr; }
   .portal-app .hero h1, .portal-app .emp-head h1 { font-size: 1.8rem; }
   .portal-app .emp-head { gap: 1rem; } .portal-app .logo-square { width: 72px; height: 72px; border-radius: 18px; }
   .portal-app .tbl { display: block; overflow-x: auto; white-space: nowrap; }
+}
+
+/* The portal keeps text labels visible and gathers navigation on narrower screens. */
+.portal-app .btn-pill { min-width: 0; min-height: 44px; padding: .68rem 1.15rem; }
+.portal-app .tb-brand { min-width: 0; }
+.portal-app .tb-name { min-width: 0; }
+.portal-app .tb-name b { max-width: min(42vw, 430px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.portal-app .tb-btn { min-height: 42px; white-space: nowrap; }
+.portal-app .tb-btn .lbl { display: inline; }
+.portal-app .tb-menu { position: relative; flex: 1 1 auto; min-width: 0; margin-left: auto; }
+.portal-app .tb-menu__trigger { display: none; }
+.portal-app .tb-nav-panel { display: block; }
+.portal-app .tb-nav { justify-content: flex-end; flex-wrap: wrap; }
+.portal-app .tb-nav > .tb-on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.portal-app :is(a, button, input, select, textarea):focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+
+@media (max-width: 1280px) {
+  .portal-app .topbar-in { flex-wrap: wrap; gap: .65rem; }
+  .portal-app .tb-menu { flex: 0 0 auto; }
+  .portal-app .tb-menu__trigger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: .55rem;
+    min-height: 44px;
+    padding: .55rem .85rem;
+    border: 1px solid color-mix(in srgb, var(--on-primary) 28%, transparent);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--on-primary) 6%, transparent);
+    color: var(--on-primary);
+    font-weight: 650;
+    cursor: pointer;
+  }
+  .portal-app .tb-nav-panel {
+    display: none;
+    position: absolute;
+    top: calc(100% + .55rem);
+    right: 0;
+    z-index: 65;
+    width: min(92vw, 460px);
+    max-height: calc(100dvh - 6rem);
+    overflow: auto;
+    padding: .65rem;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: 0 18px 40px -12px rgba(0,0,0,.35);
+  }
+  .portal-app .tb-nav-panel { display: none; }
+  .portal-app .tb-menu[data-open="true"] > .tb-nav-panel { display: block; }
+  .portal-app .tb-nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem; }
+  .portal-app .tb-nav > .tb-btn,
+  .portal-app .tb-nav > .tb-more > .tb-more__trigger { width: 100%; min-height: 46px; justify-content: flex-start; white-space: normal; }
+  .portal-app .tb-nav > .tb-tema,
+  .portal-app .tb-nav > .tb-user,
+  .portal-app .tb-nav > .tb-more { grid-column: 1 / -1; }
+  .portal-app .tb-nav > .tb-user { margin: 0; }
+  .portal-app .tb-nav > .tb-user > summary { min-height: 48px; padding: .35rem .4rem; }
+  .portal-app .tb-nav > .tb-user .who { display: block; }
+  .portal-app .tb-nav > .tb-more > .tb-more__menu { position: static; min-width: 0; margin-top: .35rem; box-shadow: none; }
+}
+
+@media (max-width: 640px) {
+  .portal-app .topbar-in { padding: .6rem .85rem; }
+  .portal-app .tb-name b { max-width: calc(100vw - 9rem); }
+  .portal-app .tb-nav { grid-template-columns: 1fr; }
+  .portal-app .tb-nav > .tb-tema,
+  .portal-app .tb-nav > .tb-user,
+  .portal-app .tb-nav > .tb-more { grid-column: 1; }
+  .portal-app .tb-nav > .tb-btn,
+  .portal-app .tb-nav > .tb-more > .tb-more__trigger { min-height: 46px; }
+  .portal-app .tb-btn .lbl { display: inline; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .portal-app *, .portal-app *::before, .portal-app *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
 }

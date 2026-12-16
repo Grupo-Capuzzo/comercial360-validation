@@ -313,6 +313,7 @@ export function PortalCrmShell({
               mobileMenuOpen ? "Fechar navegação" : "Abrir navegação"
             }
             className="crm-portal-menu-button"
+            id="crm-portal-menu-button"
             onClick={() => setMobileMenuOpen((open) => !open)}
             type="button"
           >
@@ -320,6 +321,7 @@ export function PortalCrmShell({
               className="crm-portal-icon"
               name={mobileMenuOpen ? "close" : "menu"}
             />
+            <span>{mobileMenuOpen ? "Fechar menu" : "Menu"}</span>
           </button>
 
           <nav
@@ -327,6 +329,12 @@ export function PortalCrmShell({
             className="crm-portal-nav"
             data-open={mobileMenuOpen}
             id="crm-portal-navigation"
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && mobileMenuOpen) {
+                closeMobileMenu();
+                document.getElementById("crm-portal-menu-button")?.focus();
+              }
+            }}
           >
             {navItems.map((item) => (
               <PortalNavLink
