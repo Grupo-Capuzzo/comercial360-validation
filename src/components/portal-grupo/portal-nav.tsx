@@ -13,6 +13,9 @@ export function PortalNav({ children }: { children: ReactNode }) {
         className="tb-menu__trigger"
         id="portal-navigation-menu-button"
         onClick={() => setOpen((value) => !value)}
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && open) setOpen(false);
+        }}
         type="button"
       >
         <span aria-hidden="true">{open ? "×" : "☰"}</span>

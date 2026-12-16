@@ -315,6 +315,9 @@ export function PortalCrmShell({
             className="crm-portal-menu-button"
             id="crm-portal-menu-button"
             onClick={() => setMobileMenuOpen((open) => !open)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && mobileMenuOpen) closeMobileMenu();
+            }}
             type="button"
           >
             <Icon
