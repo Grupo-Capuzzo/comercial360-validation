@@ -159,9 +159,22 @@
   }
   inp.addEventListener('change', function () {
     var fl = inp.files[0]; if (!fl) return;
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(fl.type) || fl.size > 3 * 1024 * 1024) { inp.value = ''; return; }
     var url = URL.createObjectURL(fl);
-    prev.src = url; prev.hidden = false; txt.hidden = true; $('emp-prev-logo').src = url;
-    var im = new Image(); im.onload = function () { try { paleta(im); } catch (e) {} }; im.src = url;
+    var im = new Image();
+    im.onload = function () {
+      try {
+        if (!im.naturalWidth || !im.naturalHeight || im.naturalWidth * im.naturalHeight > 20000000) return;
+        var canvas = document.createElement('canvas'); canvas.width = im.naturalWidth; canvas.height = im.naturalHeight;
+        var ctx = canvas.getContext('2d'); if (!ctx) return;
+        ctx.drawImage(im, 0, 0);
+        var safePreview = canvas.toDataURL('image/png');
+        prev.src = safePreview; prev.hidden = false; txt.hidden = true; $('emp-prev-logo').src = safePreview;
+        paleta(im);
+      } catch (e) { } finally { URL.revokeObjectURL(url); }
+    };
+    im.onerror = function () { URL.revokeObjectURL(url); };
+    im.src = url;
   });
   ['cor-primary', 'cor-secondary', 'cor-accent', 'cor-bg', 'emp-fonte', 'emp-nome'].forEach(function (id) { $(id).addEventListener('input', derivadas); });
   window.abrirEmpresa = function (e) {

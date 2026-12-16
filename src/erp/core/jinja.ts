@@ -2,6 +2,7 @@
 // Motor de templates: nunjucks ajustado para se comportar como o Jinja2 do Flask
 // (mesmos arquivos .html do app original, sem alteração de layout).
 import nunjucks from "nunjucks";
+import { parseDocument } from "htmlparser2";
 
 import { PyDate, PyFloat, SafeHtml, pyb, pyFormat, pyPercent, pyRound, pyStr, semFloat } from "./py";
 
@@ -656,7 +657,12 @@ export function criarAmbiente(fontes: Record<string, string>) {
   F("e", (v: any) => (v instanceof runtime.SafeString ? v : runtime.markSafe(lib.escape(pyStr(v ?? "")))));
   F("escape", (v: any) => (v instanceof runtime.SafeString ? v : runtime.markSafe(lib.escape(pyStr(v ?? "")))));
   F("safe", (v: any) => runtime.markSafe(v === null || v === undefined ? "" : String(v)));
-  F("striptags", (v: any) => pyStr(v ?? "").replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim());
+  F("striptags", (v: any) => {
+    const texto = (node: any): string => node.type === "text"
+      ? node.data
+      : (node.children || []).map((child: any) => texto(child)).join("");
+    return texto(parseDocument(pyStr(v ?? ""))).replace(/\s+/g, " ").trim();
+  });
   F("wordcount", (v: any) => pyStr(v ?? "").split(/\s+/).filter(Boolean).length);
   F("center", (v: any, w = 80) => STR_METODOS.center(pyStr(v), w));
 

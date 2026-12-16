@@ -614,12 +614,19 @@ export function registrar() {
     t.font_head = FONTES.includes(f.get("fonte") ?? "") ? f.get("fonte")! : "Montserrat";
     const mods = (f.getlist("modulos") as string[]).filter((m) => MODULOS_PADRAO[m]);
     const arq = request().file("logo");
-    let logo: { caminho: string; dados: Uint8Array } | null = null;
+    let logo: { caminho: string; dados: Uint8Array; tipo: string } | null = null;
     if (arq && arq.filename && arq.size) {
-      const ext = (arq.filename.toLowerCase().match(/\.(png|jpe?g|webp)$/) ?? [])[1];
-      if (!ext) return { erro: "A logo precisa ser PNG, JPG ou WEBP." };
+      const extNome = (arq.filename.toLowerCase().match(/\.(png|jpe?g|webp)$/) ?? [])[1];
       if (arq.size > 3 * 1024 * 1024) return { erro: "A logo pode ter no máximo 3 MB." };
-      logo = { caminho: `portal/logos/${slug}.${ext === "jpeg" ? "jpg" : ext}`, dados: arq.read() };
+      const dados = arq.read();
+      const png = dados.length >= 8 && [137, 80, 78, 71, 13, 10, 26, 10].every((byte, i) => dados[i] === byte);
+      const jpeg = dados.length >= 3 && dados[0] === 0xff && dados[1] === 0xd8 && dados[2] === 0xff;
+      const webp = dados.length >= 12 && String.fromCharCode(...dados.slice(0, 4)) === "RIFF" && String.fromCharCode(...dados.slice(8, 12)) === "WEBP";
+      const extReal = png ? "png" : jpeg ? "jpg" : webp ? "webp" : "";
+      const extInformada = extNome === "jpeg" ? "jpg" : extNome;
+      if (!extReal || extInformada !== extReal) return { erro: "A logo precisa ser uma imagem PNG, JPG ou WEBP válida." };
+      const tipo = extReal === "jpg" ? "image/jpeg" : `image/${extReal}`;
+      logo = { caminho: `portal/logos/${slug}.${extReal}`, dados, tipo };
     } else if (nova && f.get("logo_obrigatoria")) return { erro: "Envie a logo da empresa." };
     return { nome, descricao: (f.get("descricao") ?? "").trim().slice(0, 120), tema: JSON.stringify(t), modulos: (mods.length ? mods : ["financas", "comercial"]).join(","), logo };
   }
@@ -631,7 +638,7 @@ export function registrar() {
     const slug = slug_de((request().form.get("nome") ?? "").trim());
     const d: any = await dados_empresa_form(slug, true);
     if (d.erro) { flash(d.erro, "erro"); return redirect(volta + "#nova"); }
-    if (d.logo) await salvarArquivo(d.logo.caminho, d.logo.dados, "image/*");
+    if (d.logo) await salvarArquivo(d.logo.caminho, d.logo.dados, d.logo.tipo);
     const ordem = Number((await q1("SELECT COALESCE(MAX(ordem), 0) AS m FROM portal_empresas"))?.m || 0) + 1;
     await run("INSERT INTO portal_empresas (slug, nome, descricao, tema, logo_caminho, logo_versao, modulos, ordem, criado_em, criado_por) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       [slug, d.nome, d.descricao, d.tema, d.logo?.caminho ?? "", 1, d.modulos, ordem, agora(), g().portal_user.id]);
@@ -650,7 +657,7 @@ export function registrar() {
     const d: any = await dados_empresa_form(slug, false);
     if (d.erro) { flash(d.erro, "erro"); return redirect(volta); }
     let caminho = atual.logo_caminho, versao = atual.logo_versao || 0;
-    if (d.logo) { await salvarArquivo(d.logo.caminho, d.logo.dados, "image/*"); caminho = d.logo.caminho; versao++; }
+    if (d.logo) { await salvarArquivo(d.logo.caminho, d.logo.dados, d.logo.tipo); caminho = d.logo.caminho; versao++; }
     else versao++; // cores mudam o círculo de iniciais
     await run("UPDATE portal_empresas SET nome = ?, descricao = ?, tema = ?, modulos = ?, logo_caminho = ?, logo_versao = ? WHERE slug = ?",
       [d.nome, d.descricao, d.tema, d.modulos, caminho, versao, slug]);

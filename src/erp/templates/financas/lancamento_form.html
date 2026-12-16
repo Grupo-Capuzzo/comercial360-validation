@@ -398,7 +398,9 @@
   }
   tb.addEventListener('input', function (e) {
     var tr = e.target.closest('tr');
-    if (e.target.classList.contains('lf-pct')) { var p = parseFloat(e.target.value.replace('%', '').replace(',', '.')) || 0;
+    if (e.target.classList.contains('lf-pct')) { var pctText = String(e.target.value || '').trim();
+      if (pctText.endsWith('%')) pctText = pctText.slice(0, -1);
+      var p = Number(pctText.replaceAll(',', '.')); if (!Number.isFinite(p)) p = 0;
       tr.querySelector('[name=rat_valor]').value = br(Math.round(cent(total.value) * p / 100)); sync(tr); return; }
     sync();
   });
@@ -501,7 +503,11 @@
         : [].map.call(tbp.rows, function (tr) { return [tr.querySelector('[data-p]').value, tr.querySelector('[data-v]').value, tr.querySelector('[data-x]').value]; });
       if (rows.some(function (r) { return !r[1]; })) { e.preventDefault(); alert('Preencha os vencimentos.'); return; }
       rows.forEach(function (r) {
-        hidden.insertAdjacentHTML('beforeend', '<input type="hidden" name="par_prev" value="' + (r[0] || r[1]) + '"><input type="hidden" name="par_venc" value="' + r[1] + '"><input type="hidden" name="par_valor" value="' + r[2] + '">');
+        [['par_prev', r[0] || r[1]], ['par_venc', r[1]], ['par_valor', r[2]]].forEach(function (item) {
+          var input = document.createElement('input');
+          input.type = 'hidden'; input.name = item[0]; input.value = String(item[1] || '');
+          hidden.appendChild(input);
+        });
       });
     }
   });
