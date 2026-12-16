@@ -39,7 +39,7 @@
     "eslint-config-next": "16.4.5",
     "postcss": "8.5.35",
     "sanitize-html": "2.18.2",
-    "tailwindcss": "4.3.3",
+    "tailwindcss": "4.3.5",
     "typescript": "5.9.3"
   },
   "overrides": {
