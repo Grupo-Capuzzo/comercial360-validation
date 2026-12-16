@@ -1,5 +1,6 @@
 const nextConfig = {
   reactStrictMode: true,
+  serverExternalPackages: ["exceljs"],
   // The Portal accepts training files up to 20 MB; leave room for multipart form overhead.
   experimental: { proxyClientMaxBodySize: "22mb" },
   // One-time recovery codes must never appear in development request logs.
