@@ -505,25 +505,35 @@
       if (!items.length) {
         drop.innerHTML = '<div class="cb-empty">Nenhum cliente encontrado</div>';
       } else {
-        drop.innerHTML = items.map(function(c, i) {
+        var options = document.createDocumentFragment();
+        items.forEach(function(c) {
           var meta = c.cpf;
           if (c.pix_key) meta += ' · Pix: ' + c.pix_key;
-          var badge = c.status === 'inativo'
-            ? '<span class="cb-inactive">inativo</span>' : '';
-          return '<button type="button" class="cb-option"'
-            + ' data-id="' + c.id + '"'
-            + ' data-name="' + (c.display_name || c.full_name).replace(/"/g, '&quot;') + '">'
-            + '<span class="cb-name">' + escHtml(c.full_name) + badge + '</span>'
-            + '<span class="cb-meta">' + escHtml(meta) + '</span>'
-            + '</button>';
-        }).join('');
-        /* eventos de clique */
-        drop.querySelectorAll('.cb-option').forEach(function(btn) {
+          var btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'cb-option';
+          btn.dataset.id = String(c.id || '');
+          btn.dataset.name = String(c.display_name || c.full_name || '');
+          var name = document.createElement('span');
+          name.className = 'cb-name';
+          name.textContent = String(c.full_name || '');
+          if (c.status === 'inativo') {
+            var badge = document.createElement('span');
+            badge.className = 'cb-inactive';
+            badge.textContent = 'inativo';
+            name.appendChild(badge);
+          }
+          var details = document.createElement('span');
+          details.className = 'cb-meta';
+          details.textContent = String(meta || '');
+          btn.append(name, details);
           btn.addEventListener('mousedown', function(e) {
             e.preventDefault();
             selectClient(btn.dataset.id, btn.dataset.name);
           });
+          options.appendChild(btn);
         });
+        drop.replaceChildren(options);
       }
       drop.classList.add('open');
     }

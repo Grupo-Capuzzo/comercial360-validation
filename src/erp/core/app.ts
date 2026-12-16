@@ -228,7 +228,13 @@ export function redirect(url: string, status = 302) { return redir(url, status);
 
 // ── Despacho ────────────────────────────────────────────────────
 function peso(r: Rota) {
-  const estatico = r.regra.replace(/<[^>]+>/g, "").length;
+  let estatico = 0;
+  let noConversor = false;
+  for (const caractere of r.regra) {
+    if (caractere === "<") { noConversor = true; continue; }
+    if (caractere === ">" && noConversor) { noConversor = false; continue; }
+    if (!noConversor) estatico++;
+  }
   const path = r.convs.some((c) => c.tipo === "path") ? 1 : 0;
   return [path, r.convs.length, -estatico];
 }

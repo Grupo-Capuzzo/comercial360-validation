@@ -752,7 +752,10 @@ const normalizeLanceText = (v: unknown) =>
 
 const toFiniteNumber = (v: unknown): number | null => {
   if (v == null || v === "") return null;
-  const n = Number(String(v).replace("%", "").replace(",", "."));
+  const raw = String(v).trim();
+  if (!/^[+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+)%?$/.test(raw)) return null;
+  const normalized = raw.endsWith("%") ? raw.slice(0, -1) : raw;
+  const n = Number(normalized.replaceAll(",", "."));
   return Number.isFinite(n) ? n : null;
 };
 

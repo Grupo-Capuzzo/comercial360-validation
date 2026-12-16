@@ -18,7 +18,7 @@ export async function lerArquivo(caminho: string): Promise<Uint8Array | null> {
 export async function existeArquivo(caminho: string) { return !!(await q1("SELECT 1 AS x FROM erp_arquivos WHERE caminho = ?", [caminho])); }
 export async function apagarArquivo(caminho: string) { await run("DELETE FROM erp_arquivos WHERE caminho = ?", [caminho]); }
 export async function listarArquivos(prefixo: string) {
-  return q("SELECT caminho, tipo, tamanho, criado_em FROM erp_arquivos WHERE caminho LIKE ? ORDER BY caminho", [prefixo.replace(/[%_]/g, "\\$&") + "%"]);
+  return q("SELECT caminho, tipo, tamanho, criado_em FROM erp_arquivos WHERE caminho LIKE ? ORDER BY caminho", [prefixo.replace(/[\\%_]/g, "\\$&") + "%"]);
 }
 
 export async function lerConfig(chave: string, def = ""): Promise<string> {

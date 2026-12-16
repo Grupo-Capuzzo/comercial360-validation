@@ -285,13 +285,14 @@ table{font-size:14px}
  let currentSource='R';let currentPage='1';
  Object.entries(sourceData).forEach(([key,doc])=>{const opt=document.createElement('option');opt.value=key;opt.textContent=doc.name;$('#source-document').append(opt);});
  function renderSource(key,page,resetOptions=true){
-  if(!sourceData[key])return;const keys=Object.keys(sourceData[key].pages).sort((a,b)=>Number(a)-Number(b));
+  if(!sourceData[key]||!['R','B','I','A','L'].includes(key))return;const keys=Object.keys(sourceData[key].pages).sort((a,b)=>Number(a)-Number(b));
   const selected=sourceData[key].pages[String(page)]?String(page):keys[0];currentSource=key;currentPage=selected;
+  if(!/^\d+$/.test(selected))return;const imagePath='/treinamentos/capuzzo-cred/img/src/'+key+'-'+selected+'.jpg';
   $('#source-document').value=key;
   if(resetOptions){$('#source-page').replaceChildren();keys.forEach(pn=>{const o=document.createElement('option');o.value=pn;o.textContent=pn;$('#source-page').append(o);});}
   $('#source-page').value=selected;
   $('#source-title').textContent=sourceData[key].name;
-  $('#source-image').src=sourceData[key].pages[selected];$('#source-image').alt=sourceData[key].name+' - p\u00e1gina f\u00edsica '+selected+' do PDF';
+  $('#source-image').src=imagePath;$('#source-image').alt=sourceData[key].name+' - p\u00e1gina f\u00edsica '+selected+' do PDF';
   $('#source-prev').disabled=keys.indexOf(selected)===0;$('#source-next').disabled=keys.indexOf(selected)===keys.length-1;
   $('#source-note').textContent=sourceData[key].file+' | P\u00e1gina f\u00edsica '+selected+' do PDF. A numera\u00e7\u00e3o impressa pode ser diferente. '+(['I','A','L'].includes(key)?'Este leitor inclui apenas os trechos operacionais selecionados.':'As p\u00e1ginas do documento est\u00e3o dispon\u00edveis neste leitor.');
   $('#source-dialog').scrollTop=0;

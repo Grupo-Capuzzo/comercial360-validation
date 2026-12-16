@@ -1236,7 +1236,7 @@
     var semMotivo = pendentes.filter(function(x){ return !x.motivo.trim(); }).length;
     var cumprimento = previstos.length ? Math.round(feitos.length * 100 / previstos.length) : 0;
     var ehHoje = ate === hoje();
-    var rotData = ehHoje ? "hoje" : dataBR(ate);
+    var rotData = esc(ehHoje ? "hoje" : dataBR(ate));
 
     var nomes = {};
     listaItens().forEach(function(i){ nomes[(i.responsavel || "Sem responsável")] = 1; });
