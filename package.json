@@ -35,7 +35,7 @@
     "@types/nunjucks": "3.2.6",
     "@types/react": "19.2.18",
     "@types/react-dom": "19.2.5",
-    "eslint": "9.39.3",
+    "eslint": "10.17.0",
     "eslint-config-next": "16.4.5",
     "postcss": "8.5.35",
     "sanitize-html": "2.18.2",
