@@ -20,7 +20,7 @@
     "exceljs": "4.4.0",
     "htmlparser2": "12.0.0",
     "jspdf": "4.2.1",
-    "jspdf-autotable": "5.0.8",
+    "jspdf-autotable": "5.0.9",
     "next": "16.4.5",
     "nunjucks": "3.2.4",
     "postgres": "3.4.9",
