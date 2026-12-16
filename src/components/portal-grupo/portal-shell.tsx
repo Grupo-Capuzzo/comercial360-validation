@@ -4,6 +4,7 @@
 import Link from "next/link";
 
 import { Ic } from "./ic";
+import { PortalNav } from "./portal-nav";
 import { tema, type Tema } from "./portal-data";
 import "./portal.css";
 
@@ -66,7 +67,7 @@ export function PortalShell({ t = tema(), user, links, bodyClass = "", brand, tb
                   <img className="brand" src="/portal/logos/grupo_word_light.png" alt="Grupo Capuzzo" />
                 )}
               </Link>
-              <nav className="tb-nav">
+              <PortalNav>
                 {tbLinks}
                 {user.admin && (
                   <>
@@ -100,7 +101,7 @@ export function PortalShell({ t = tema(), user, links, bodyClass = "", brand, tb
                     </a>
                   </div>
                 </details>
-              </nav>
+              </PortalNav>
             </div>
           </header>
         )}

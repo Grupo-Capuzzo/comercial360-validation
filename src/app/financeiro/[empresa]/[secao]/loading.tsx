@@ -1,1 +1,5 @@
-export default function Loading() { return <p role="status" className="p-10">Carregando histórico financeiro…</p>; }
+import { RouteLoading } from "@/components/layout/route-loading";
+
+export default function Loading() {
+  return <RouteLoading label="Carregando histórico financeiro…" />;
+}
