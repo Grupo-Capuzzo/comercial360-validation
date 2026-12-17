@@ -1,0 +1,10 @@
+import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { readJson, noStore } from "@/lib/commercial/http";
+type Rpc = { data: unknown; error: { code?: string } | null }; type PontoClient = { schema(name: string): { rpc(name: string, args: Record<string, unknown>): Promise<Rpc> } };
+const headers = { ...noStore, Vary: "Cookie" }; const uuid=/^[0-9a-f-]{36}$/i;
+export async function POST(request: Request,{params}:{params:Promise<{empresa:string}>}) { try { const {empresa}=await params; const body=await readJson(request,process.env.NODE_ENV==="production"?"https://portal.grupocapuzzo.com.br":undefined) as Record<string,unknown>; const db=await createSupabaseServerClient(); const {data:auth}=await db.auth.getUser(); if(!auth.user)return Response.json({code:"session_required"},{status:401,headers}); const client=db as unknown as PontoClient; let result:Rpc|null=null;
+  if(body.action==="escala"&&typeof body.usuarioId==="string"&&uuid.test(body.usuarioId)&&typeof body.vigenteDe==="string"&&Array.isArray(body.diasSemana)) result=await client.schema("ponto").rpc("salvar_escala",{p_empresa:empresa,p_usuario:body.usuarioId,p_vigente_de:body.vigenteDe,p_carga_diaria_minutos:body.cargaDiariaMinutos,p_intervalo_minimo_minutos:body.intervaloMinimoMinutos,p_tolerancia_minutos:body.toleranciaMinutos,p_dias_semana:body.diasSemana,p_escala_anterior:body.escalaAnterior??null});
+  if(body.action==="banco_horas"&&typeof body.usuarioId==="string"&&uuid.test(body.usuarioId)&&typeof body.data==="string") result=await client.schema("ponto").rpc("lancar_banco_horas",{p_empresa:empresa,p_usuario:body.usuarioId,p_data:body.data,p_minutos:body.minutos,p_origem:body.origem,p_descricao:body.descricao});
+  if(!result)return Response.json({code:"invalid_management_command"},{status:400,headers}); if(result.error)return Response.json({code:result.error.code==="42501"?"ponto_forbidden":"management_failed"},{status:result.error.code==="42501"?403:409,headers}); return Response.json(result.data,{headers});
+ } catch{return Response.json({code:"management_failed"},{status:503,headers});} }
+
