@@ -4,89 +4,31 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 
 type Kind = "entrada" | "pausa" | "retorno" | "saida";
-type Mark = { id: string; tipo: string; registrado_em: string; protocolo: string; evidencia?: { localizacao: string; foto: string } };
-type Day = { minutos_trabalhados: number; provisorio: boolean };
-type Data = { estado: string; gestao: boolean; opcoes: Kind[]; marcacoes: Mark[]; historico: Mark[]; jornada?: Day };
-type Evidence = { state: "coletada" | "indisponivel" | "negada"; latitude?: number; longitude?: number; accuracyMeters?: number };
-type Photo = { state: "coletada" | "indisponivel" | "negada" | "nao_aplicavel"; storagePath?: string };
-type Pending = { kind: Kind; commandId: string; location: Evidence; photo: Photo };
+type EvidenceState = "coletada" | "indisponivel" | "negada" | "nao_aplicavel";
+type Evidence = { state: EvidenceState; latitude?: number; longitude?: number; accuracyMeters?: number };
+type Photo = { state: EvidenceState; storagePath?: string };
+type Mark = { id:string; tipo:string; registrado_em:string; protocolo:string; evidencia?:{localizacao:string;foto:string} };
+type Data = { estado:string; gestao:boolean; opcoes:Kind[]; marcacoes:Mark[]; historico:Mark[]; jornada?:{minutos_trabalhados:number;provisorio:boolean} };
+type Draft = { kind:Kind; commandId:string; location:Evidence; locationText:string; cameraText:string|null; ready:boolean; blob:Blob|null; preview:string|null };
+const labels:Record<Kind,string>={entrada:"Marcar entrada",pausa:"Iniciar intervalo",retorno:"Retornar do intervalo",saida:"Marcar saída"};
+const photoRequired=(kind:Kind)=>kind==="entrada"||kind==="saida";
 
-const labels: Record<Kind, string> = { entrada: "Marcar entrada", pausa: "Iniciar intervalo", retorno: "Retornar do intervalo", saida: "Marcar saída" };
+function getLocation():Promise<{location:Evidence;text:string}>{return new Promise(resolve=>{if(!navigator.geolocation)return resolve({location:{state:"indisponivel"},text:"Este navegador não oferece localização. Você pode continuar; a pendência será registrada."});navigator.geolocation.getCurrentPosition(p=>resolve({location:{state:"coletada",latitude:p.coords.latitude,longitude:p.coords.longitude,accuracyMeters:p.coords.accuracy},text:`Localização capturada com precisão aproximada de ${Math.round(p.coords.accuracy)} m.`}),e=>resolve(e.code===e.PERMISSION_DENIED?{location:{state:"negada"},text:"Permissão de localização negada. Você pode continuar; a pendência será registrada."}:e.code===e.TIMEOUT?{location:{state:"indisponivel"},text:"A localização demorou mais que o esperado. Tente novamente ou continue sem ela."}:{location:{state:"indisponivel"},text:"A localização não está disponível. Tente novamente ou continue sem ela."}),{enableHighAccuracy:true,timeout:20_000,maximumAge:0});});}
+function cameraError(error:unknown){if(error instanceof DOMException&&error.name==="NotAllowedError")return "Permissão da câmera negada. Você pode continuar sem foto; a pendência será registrada.";if(error instanceof DOMException&&error.name==="NotFoundError")return "Nenhuma câmera foi encontrada. Você pode continuar sem foto; a pendência será registrada.";return "Não foi possível iniciar a câmera. Feche outros aplicativos que a estejam usando e tente novamente.";}
 
-function locate(): Promise<Evidence> {
-  return new Promise(resolve => {
-    if (!navigator.geolocation) return resolve({ state: "indisponivel" });
-    navigator.geolocation.getCurrentPosition(
-      point => resolve({ state: "coletada", latitude: point.coords.latitude, longitude: point.coords.longitude, accuracyMeters: point.coords.accuracy }),
-      error => resolve({ state: error.code === error.PERMISSION_DENIED ? "negada" : "indisponivel" }),
-      { enableHighAccuracy: true, timeout: 10_000, maximumAge: 0 },
-    );
-  });
-}
-
-async function takePhoto(companyId: string, commandId: string, required: boolean): Promise<Photo> {
-  if (!required) return { state: "nao_aplicavel" };
-  if (!navigator.mediaDevices?.getUserMedia) return { state: "indisponivel" };
-  let stream: MediaStream | undefined;
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } } });
-    const video = document.createElement("video");
-    video.srcObject = stream;
-    await video.play();
-    const scale = Math.min(1, 1280 / Math.max(video.videoWidth, 1));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.floor(video.videoWidth * scale));
-    canvas.height = Math.max(1, Math.floor(video.videoHeight * scale));
-    canvas.getContext("2d")?.drawImage(video, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/jpeg", 0.82));
-    if (!blob) return { state: "indisponivel" };
-    const { data: { user } } = await getSupabaseBrowserClient().auth.getUser();
-    if (!user) return { state: "indisponivel" };
-    const path = `${user.id}/${companyId}/${commandId}.jpg`;
-    const { error } = await getSupabaseBrowserClient().storage.from("ponto-evidencias").upload(path, blob, { contentType: "image/jpeg", upsert: false });
-    return error ? { state: "indisponivel" } : { state: "coletada", storagePath: `ponto-evidencias/${path}` };
-  } catch (error) {
-    return { state: error instanceof DOMException && error.name === "NotAllowedError" ? "negada" : "indisponivel" };
-  } finally { stream?.getTracks().forEach(track => track.stop()); }
-}
-
-export function MeuPonto({ empresa, onGestao }: { empresa: string; onGestao?: (value: boolean) => void }) {
-  const [data, setData] = useState<Data | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
-  const pending = useRef<Pending | null>(null);
-  const load = useCallback(async () => {
-    const response = await fetch(`/api/ponto/${empresa}`, { cache: "no-store" });
-    if (!response.ok) { setNotice("Não foi possível consultar seu ponto agora."); return; }
-    const next = await response.json() as Data;
-    setData(next); onGestao?.(next.gestao === true);
-  }, [empresa, onGestao]);
-  // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { void load(); }, [load]);
-
-  async function mark(kind: Kind) {
-    if (loading) return;
-    setLoading(true); setNotice(null);
-    try {
-      let command = pending.current;
-      if (!command || command.kind !== kind) {
-        const commandId = crypto.randomUUID();
-        const [location, photo] = await Promise.all([locate(), takePhoto(empresa, commandId, kind === "entrada" || kind === "saida")]);
-        command = { kind, commandId, location, photo }; pending.current = command;
-      }
-      const response = await fetch(`/api/ponto/${empresa}`, { method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": command.commandId }, body: JSON.stringify({ companyId: empresa, commandId: command.commandId, kind: command.kind, location: command.location, photo: command.photo }) });
-      if (!response.ok) { const error = await response.json().catch(() => null) as { code?: string } | null; throw new Error(error?.code); }
-      const result = await response.json() as { marcacao_id: string; registrado_em: string };
-      pending.current = null;
-      setNotice(`Marcação confirmada. Protocolo ${result.marcacao_id} às ${new Date(result.registrado_em).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}.`);
-      await load();
-    } catch (error) {
-      setNotice(error instanceof Error && error.message === "mark_failed" ? "A sequência da jornada mudou. Atualize a página antes de tentar novamente." : "Não foi possível registrar agora. Verifique a conexão e tente novamente; a tentativa será reenviada com o mesmo protocolo.");
-    } finally { setLoading(false); }
-  }
-
-  const minutes = (value: number | undefined | null) => value === null || value === undefined ? "—" : `${Math.floor(Math.abs(value) / 60)}h${String(Math.abs(value) % 60).padStart(2, "0")}`;
-  const options = data?.opcoes ?? [];
-  return <section className="mx-auto max-w-5xl"><p className="text-xs font-bold tracking-[.18em] text-[var(--gold-dark)]">ETHER NEXUS · PILOTO</p><div className="flex flex-wrap items-end justify-between gap-3"><h1 className="mt-1 font-serif text-3xl text-[var(--navy)]">Meu ponto</h1><a href={`/api/ponto/${empresa}/relatorio`} className="rounded-lg border px-4 py-2 text-sm font-bold text-[var(--navy)]">Baixar relatório</a></div><div className="mt-6 grid gap-5 lg:grid-cols-[1.45fr_.85fr]"><article className="rounded-2xl border border-slate-200 bg-white p-7 shadow-sm"><p className="text-sm text-slate-500">Situação atual</p><h2 className="mt-1 font-serif text-2xl capitalize text-[var(--navy)]">{data?.estado?.replaceAll("_", " ") ?? "Carregando"}</h2><div className="mt-8 grid gap-3 sm:grid-cols-2">{options.map(kind => <button key={kind} disabled={loading} onClick={() => void mark(kind)} className="rounded-xl bg-[var(--navy)] px-5 py-4 font-bold text-white disabled:opacity-60">{loading ? "Registrando…" : labels[kind]}</button>)}</div>{notice && <p role="status" className="mt-3 rounded-lg bg-sky-50 p-3 text-sm text-sky-900">{notice}</p>}</article><aside className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"><p className="text-xs font-bold tracking-[.14em] text-slate-500">HORAS TRABALHADAS HOJE</p><p className="mt-3 text-3xl font-semibold text-[var(--navy)]">{minutes(data?.jornada?.minutos_trabalhados)}</p><p className="mt-2 text-sm text-slate-600">{data?.jornada?.provisorio ? "Total provisório enquanto a jornada estiver aberta." : "Total calculado pelas marcações do dia."}</p><p className="mt-3 text-xs text-slate-500">A foto é solicitada na entrada e saída. A localização é tentada em todas as marcações; indisponibilidades ficam registradas.</p></aside></div><article className="mt-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"><h2 className="font-serif text-xl text-[var(--navy)]">Marcações de hoje</h2><ol className="mt-4 divide-y">{(data?.marcacoes ?? []).map(mark => <li key={mark.id} className="flex flex-wrap justify-between gap-3 py-3 text-sm"><span className="font-semibold capitalize">{mark.tipo}</span><span>{new Date(mark.registrado_em).toLocaleString("pt-BR")}</span><span className="font-mono text-xs text-slate-500">{mark.protocolo}</span><span className="text-xs text-slate-500">GPS: {mark.evidencia?.localizacao ?? "—"} · Foto: {mark.evidencia?.foto ?? "—"}</span></li>)}{!data?.marcacoes?.length && <li className="py-4 text-sm text-slate-500">Nenhuma marcação hoje.</li>}</ol></article><article className="mt-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"><h2 className="font-serif text-xl text-[var(--navy)]">Histórico individual</h2><ol className="mt-4 divide-y">{(data?.historico ?? []).map(mark => <li key={mark.id} className="flex flex-wrap justify-between gap-4 py-3 text-sm"><span className="font-semibold capitalize">{mark.tipo}</span><span>{new Date(mark.registrado_em).toLocaleString("pt-BR")}</span><span className="font-mono text-xs text-slate-500">{mark.protocolo}</span></li>)}{!data?.historico?.length && <li className="py-4 text-sm text-slate-500">Nenhuma marcação registrada.</li>}</ol></article></section>;
+export function MeuPonto({empresa,onGestao}:{empresa:string;onGestao?:(value:boolean)=>void}){
+ const [data,setData]=useState<Data|null>(null),[notice,setNotice]=useState<string|null>(null),[draft,setDraft]=useState<Draft|null>(null),[sending,setSending]=useState(false);const video=useRef<HTMLVideoElement|null>(null),stream=useRef<MediaStream|null>(null);
+ const load=useCallback(async()=>{const response=await fetch(`/api/ponto/${empresa}`,{cache:"no-store"});if(!response.ok){setNotice("Não foi possível consultar seu ponto agora.");return;}const next=await response.json() as Data;setData(next);onGestao?.(next.gestao===true);},[empresa,onGestao]);
+ useEffect(()=>{void load();},[load]);
+ const stopCamera=useCallback(()=>{stream.current?.getTracks().forEach(track=>track.stop());stream.current=null;},[]);useEffect(()=>()=>stopCamera(),[stopCamera]);
+ async function retryLocation(){setDraft(current=>current?{...current,locationText:"Obtendo localização…"}:current);const result=await getLocation();setDraft(current=>current?{...current,location:result.location,locationText:result.text}:current);}
+ async function startCamera(){if(!draft||!photoRequired(draft.kind))return;stopCamera();setDraft(current=>current?{...current,ready:false,cameraText:"Iniciando câmera…"}:current);try{const next=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user",width:{ideal:1280},height:{ideal:720}},audio:false});stream.current=next;if(video.current){video.current.srcObject=next;await video.current.play();}setDraft(current=>current?{...current,ready:true,cameraText:null}:current);}catch(error){setDraft(current=>current?{...current,ready:false,cameraText:cameraError(error)}:current);}}
+ function open(kind:Kind){setNotice(null);setDraft({kind,commandId:crypto.randomUUID(),location:{state:"indisponivel"},locationText:"Preparando localização…",cameraText:null,ready:false,blob:null,preview:null});}
+ useEffect(()=>{if(!draft)return;void retryLocation();if(photoRequired(draft.kind))void startCamera();/* one collection attempt per modal */},[draft?.commandId]);
+ function close(){stopCamera();if(draft?.preview)URL.revokeObjectURL(draft.preview);setDraft(null);}
+ async function takePhoto(){const element=video.current;if(!element||!draft?.ready||!element.videoWidth){setDraft(current=>current?{...current,cameraText:"A imagem da câmera ainda não está pronta. Tente novamente."}:current);return;}const canvas=document.createElement("canvas"),scale=Math.min(1,1280/element.videoWidth);canvas.width=Math.floor(element.videoWidth*scale);canvas.height=Math.floor(element.videoHeight*scale);canvas.getContext("2d")?.drawImage(element,0,0,canvas.width,canvas.height);const blob=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,"image/jpeg",.85));if(!blob){setDraft(current=>current?{...current,cameraText:"Não foi possível gerar a foto. Tente novamente."}:current);return;}const preview=URL.createObjectURL(blob);setDraft(current=>{if(!current)return current;if(current.preview)URL.revokeObjectURL(current.preview);return {...current,blob,preview,cameraText:null};});}
+ async function save(){if(!draft||sending)return;if(photoRequired(draft.kind)&&!draft.blob&&!draft.cameraText){setDraft(current=>current?{...current,cameraText:"Tire uma foto para confirmar ou aguarde a indicação de indisponibilidade da câmera."}:current);return;}setSending(true);try{let photo:Photo={state:"nao_aplicavel"};if(photoRequired(draft.kind)){if(!draft.blob)photo={state:draft.cameraText?.includes("negada")?"negada":"indisponivel"};else{const {data:{user}}=await getSupabaseBrowserClient().auth.getUser();if(!user)throw new Error("session_required");const path=`${user.id}/${empresa}/${draft.commandId}.jpg`;const {error}=await getSupabaseBrowserClient().storage.from("ponto-evidencias").upload(path,draft.blob,{contentType:"image/jpeg",upsert:false});if(error)throw new Error("photo_upload_failed");photo={state:"coletada",storagePath:`ponto-evidencias/${path}`};}}const response=await fetch(`/api/ponto/${empresa}`,{method:"POST",headers:{"Content-Type":"application/json","Idempotency-Key":draft.commandId},body:JSON.stringify({companyId:empresa,commandId:draft.commandId,kind:draft.kind,location:draft.location,photo})});if(!response.ok)throw new Error("mark_failed");const result=await response.json() as {marcacao_id:string;registrado_em:string};close();setNotice(`Marcação confirmada. Protocolo ${result.marcacao_id} às ${new Date(result.registrado_em).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})}.`);await load();}catch(error){if(error instanceof Error&&error.message==="photo_upload_failed")setDraft(current=>current?{...current,cameraText:"A foto foi capturada, mas não pôde ser enviada. Confira a conexão e tente confirmar novamente."}:current);else setNotice("Não foi possível registrar agora. Verifique a conexão e tente novamente.");}finally{setSending(false);}}
+ const minutes=(value:number|undefined)=>value===undefined?"—":`${Math.floor(value/60)}h${String(value%60).padStart(2,"0")}`;
+ return <section className="mx-auto max-w-5xl"><p className="text-xs font-bold tracking-[.18em] text-[var(--gold-dark)]">ETHER NEXUS · PILOTO</p><div className="flex flex-wrap items-end justify-between gap-3"><h1 className="mt-1 font-serif text-3xl text-[var(--navy)]">Meu ponto</h1><a href={`/api/ponto/${empresa}/relatorio`} className="rounded-lg border px-4 py-2 text-sm font-bold text-[var(--navy)]">Baixar relatório</a></div><div className="mt-6 grid gap-5 lg:grid-cols-[1.45fr_.85fr]"><article className="rounded-2xl border border-slate-200 bg-white p-7 shadow-sm"><p className="text-sm text-slate-500">Situação atual</p><h2 className="mt-1 font-serif text-2xl capitalize text-[var(--navy)]">{data?.estado?.replaceAll("_"," ")??"Carregando"}</h2><div className="mt-8 grid gap-3 sm:grid-cols-2">{(data?.opcoes??[]).map(kind=><button key={kind} onClick={()=>open(kind)} disabled={sending} className="rounded-xl bg-[var(--navy)] px-5 py-4 font-bold text-white disabled:opacity-60">{labels[kind]}</button>)}</div>{notice&&<p role="status" className="mt-3 rounded-lg bg-sky-50 p-3 text-sm text-sky-900">{notice}</p>}</article><aside className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"><p className="text-xs font-bold tracking-[.14em] text-slate-500">HORAS TRABALHADAS HOJE</p><p className="mt-3 text-3xl font-semibold text-[var(--navy)]">{minutes(data?.jornada?.minutos_trabalhados)}</p><p className="mt-2 text-sm text-slate-600">{data?.jornada?.provisorio?"Total provisório enquanto a jornada estiver aberta.":"Total calculado pelas marcações do dia."}</p></aside></div><article className="mt-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"><h2 className="font-serif text-xl text-[var(--navy)]">Marcações de hoje</h2><ol className="mt-4 divide-y">{(data?.marcacoes??[]).map(mark=><li key={mark.id} className="flex flex-wrap justify-between gap-3 py-3 text-sm"><strong className="capitalize">{mark.tipo}</strong><span>{new Date(mark.registrado_em).toLocaleString("pt-BR")}</span><span className="font-mono text-xs text-slate-500">{mark.protocolo}</span></li>)}{!data?.marcacoes?.length&&<li className="py-4 text-sm text-slate-500">Nenhuma marcação hoje.</li>}</ol></article><article className="mt-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"><h2 className="font-serif text-xl text-[var(--navy)]">Histórico individual</h2><ol className="mt-4 divide-y">{(data?.historico??[]).map(mark=><li key={mark.id} className="flex flex-wrap justify-between gap-4 py-3 text-sm"><strong className="capitalize">{mark.tipo}</strong><span>{new Date(mark.registrado_em).toLocaleString("pt-BR")}</span><span className="font-mono text-xs text-slate-500">{mark.protocolo}</span></li>)}{!data?.historico?.length&&<li className="py-4 text-sm text-slate-500">Nenhuma marcação registrada.</li>}</ol></article>{draft&&<div role="dialog" aria-modal="true" aria-label="Confirmar marcação" className="fixed inset-0 z-50 grid place-items-center bg-slate-950/60 p-4"><section className="max-h-[95vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl"><div className="flex items-start justify-between gap-4"><div><p className="text-xs font-bold tracking-[.15em] text-[var(--gold-dark)]">CONFIRMAÇÃO</p><h2 className="mt-1 font-serif text-2xl text-[var(--navy)]">{labels[draft.kind]}</h2></div><button onClick={close} disabled={sending} className="rounded border px-3 py-1 text-sm">Cancelar</button></div><section className="mt-5 rounded-xl border p-4"><div className="flex items-center justify-between gap-3"><h3 className="font-semibold text-[var(--navy)]">Localização</h3><button onClick={()=>void retryLocation()} disabled={sending} className="rounded border px-3 py-1 text-sm font-semibold">Tentar novamente</button></div><p role="status" className="mt-2 text-sm text-slate-700">{draft.locationText}</p></section>{photoRequired(draft.kind)&&<section className="mt-4 rounded-xl border p-4"><div className="flex items-center justify-between gap-3"><h3 className="font-semibold text-[var(--navy)]">Foto de conferência</h3><button onClick={()=>void startCamera()} disabled={sending} className="rounded border px-3 py-1 text-sm font-semibold">Reabrir câmera</button></div>{draft.preview?<><img src={draft.preview} alt="Foto capturada para conferência" className="mt-3 max-h-72 w-full rounded-lg bg-slate-100 object-contain"/><button onClick={()=>void startCamera()} disabled={sending} className="mt-3 rounded border px-3 py-2 text-sm font-semibold">Tirar outra foto</button></>:<><video ref={video} muted playsInline className="mt-3 aspect-video w-full rounded-lg bg-slate-950 object-cover"/>{draft.ready&&<button onClick={()=>void takePhoto()} disabled={sending} className="mt-3 rounded-lg bg-[var(--navy)] px-4 py-2 text-sm font-bold text-white">Tirar foto</button>}</>}{draft.cameraText&&<p role="status" className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{draft.cameraText}</p>}</section>}<div className="mt-6 flex justify-end gap-3"><button onClick={close} disabled={sending} className="rounded-lg border px-4 py-2 text-sm font-semibold">Cancelar</button><button onClick={()=>void save()} disabled={sending} className="rounded-lg bg-[var(--navy)] px-4 py-2 text-sm font-bold text-white disabled:opacity-60">{sending?"Confirmando…":"Confirmar marcação"}</button></div></section></div>}</section>;
 }
 
