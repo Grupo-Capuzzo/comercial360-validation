@@ -60,6 +60,12 @@ export const EMPRESAS: any[] = [
 ];
 // O CRM por filial existe nas empresas mapeadas na migração de escopo.
 const CRM_EMPRESAS = new Set(["assessoria", "cred", "ethernexus", "grao", "hortstufas", "terceiriza", "worldgym"]);
+// O piloto de Ponto é liberado pelo próprio schema `ponto`, nunca pela lista
+// genérica de módulos do Portal. Assim, o card só aparece para quem possui
+// vínculo ativo naquela empresa.
+const EMPRESA_PONTO: Record<string, string> = {
+  ethernexus: "eedb1f91-0f95-4072-a80c-ff216f97e8de",
+};
 for (const e of EMPRESAS) {
   if (CRM_EMPRESAS.has(e.slug)) {
     e.modulos.push({ id: "comercial", nome: "Comercial / CRM", icone: "handshake", desc: "Clientes, oportunidades e funil de vendas da empresa.", destino: `/comercial/${e.slug}`, status: "ativo" });
@@ -243,6 +249,18 @@ async function empresa_comercial_liberada(user: any, slug: string): Promise<bool
     return !error && data?.scope === slug && data?.mapped === true;
   } catch { return false; }
 }
+async function ponto_liberado(slug: string): Promise<boolean> {
+  const empresaId = EMPRESA_PONTO[slug];
+  if (!empresaId) return false;
+  try {
+    const { data, error } = await supabaseDaRequisicao()
+      .schema("ponto")
+      .rpc("pode_acessar", { p_empresa: empresaId, p_gestao: false });
+    return !error && data === true;
+  } catch {
+    return false;
+  }
+}
 async function modulos_visiveis(user: any, e: any) {
   const lib = await modulos_liberados(user, e.slug);
   const visaoJuridica = emVisaoJuridica(user);
@@ -251,6 +269,9 @@ async function modulos_visiveis(user: any, e: any) {
     : false;
   const modulos = visaoJuridica ? [] : modulos_da_empresa(e).filter((m: any) =>
     (lib === null || lib.has(m.id)) && (m.id !== "comercial" || (m.status === "ativo" && crmLiberado)));
+  if (!visaoJuridica && await ponto_liberado(e.slug)) {
+    modulos.push({ id: "ponto", nome: "Ponto", icone: "timer", desc: "Registro de ponto do piloto, com consulta individual e da equipe autorizada.", status: "piloto", destino: `/ponto/${EMPRESA_PONTO[e.slug]}` });
+  }
   if (temAcessoJuridico(user)) modulos.push({ id: "juridico", nome: "Jurídico", icone: "account_balance", desc: "Casos, movimentações e prazos jurídicos da empresa.", status: "ativo", destino: `/juridico/empresa/${e.slug}` });
   return modulos;
 }
@@ -675,5 +696,7 @@ export function destinoModulo(destino: string) {
   // Comercial: módulo da Bia (rota /comercial/<empresa_id do portal_acesso>), fora do /erp.
   if (destino === "/crm") return destino;
   if (destino === "/comercial" || destino.startsWith("/comercial/")) return destino;
+  // O Ponto é uma rota Next independente, protegida pelo vínculo no schema ponto.
+  if (destino.startsWith("/ponto/")) return destino;
   return "/erp" + destino;
 }
