@@ -130,7 +130,7 @@ export function EquipePonto({ empresa }: { empresa: string }) {
       {selected && <article className="mt-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h3 className="font-serif text-xl text-[var(--navy)]">{detail?.nome ?? "Detalhes do colaborador"}</h3>
-          <a href={`/api/ponto/${empresa}/relatorio?colaborador=${encodeURIComponent(selected)}&inicio=${inicio}&fim=${fim}`} className="text-sm font-bold text-[var(--gold-dark)]">Baixar CSV</a>
+          <a href={`/api/ponto/${encodeURIComponent(empresa)}/relatorio?${new URLSearchParams({ colaborador: selected, inicio, fim }).toString()}`} className="text-sm font-bold text-[var(--gold-dark)]">Baixar CSV</a>
         </div>
         {!detail && <p className="mt-4 text-sm text-slate-500">Carregando dados autorizados…</p>}
         {detail && <ul className="mt-4 divide-y text-sm">
