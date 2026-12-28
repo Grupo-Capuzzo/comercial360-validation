@@ -376,8 +376,10 @@ export function MeuPonto({ empresa, onGestao }: { empresa: string; onGestao?: (v
             if (code !== "session_pending") mark.offline = true;
           }
           await offlineQueue.update(mark);
-          if (code === "photo_upload_failed") setNotice("Foto capturada e preservada no dispositivo. Aguardando envio.");
+          if (code === "photo_upload_failed") setNotice("A foto não foi enviada. O registro e a foto continuam salvos neste dispositivo; haverá nova tentativa automaticamente.");
+          else if (code === "session_pending") setNotice("Sua sessão precisa ser renovada para sincronizar. O registro continua salvo neste dispositivo.");
           else if (isConflictCode(code)) setNotice("Pendência de sincronização: o registro foi preservado e precisa ser revisto.");
+          else setNotice("O servidor não respondeu. O registro continua salvo neste dispositivo; haverá nova tentativa automaticamente.");
           break;
         }
       }
@@ -404,8 +406,15 @@ export function MeuPonto({ empresa, onGestao }: { empresa: string; onGestao?: (v
   useEffect(() => {
     void flush();
     const onOnline = () => { void flush(); };
+    const onVisible = () => { if (document.visibilityState === "visible") void flush(); };
+    const retryTimer = window.setInterval(() => { void flush(); }, 30_000);
     window.addEventListener("online", onOnline);
-    return () => window.removeEventListener("online", onOnline);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearInterval(retryTimer);
+      window.removeEventListener("online", onOnline);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [flush]);
 
   async function save() {
@@ -475,6 +484,8 @@ export function MeuPonto({ empresa, onGestao }: { empresa: string; onGestao?: (v
 
   const today = offlineQueue.day(new Date().toISOString());
   const pendingToday = useMemo(() => pending.filter(mark => offlineQueue.day(mark.occurredAt) === today), [pending, today]);
+  const retryablePending = pending.some(mark => mark.status === "pendente");
+  const conflictedPending = pending.filter(mark => mark.status === "conflito").length;
   const localConflictToday = pendingToday.some(mark => mark.status === "conflito");
   const marksToday = useMemo(() => {
     const serverMarks = (data?.marcacoes ?? []).map(mark => ({ ...mark, ocorrido_em: mark.ocorrido_em ?? mark.registrado_em }));
@@ -519,7 +530,15 @@ export function MeuPonto({ empresa, onGestao }: { empresa: string; onGestao?: (v
           </div>
           {!available.length && currentState === "jornada_encerrada" && <p className="mt-4 text-sm text-slate-600">Jornada encerrada.</p>}
           {notice && <p role="status" className="mt-3 rounded-lg bg-sky-50 p-3 text-sm text-sky-900">{notice}</p>}
-          {pending.length > 0 && <p className="mt-3 text-sm text-amber-800">{pending.length} marcação(ões) aguardando sincronização.</p>}
+          {pending.length > 0 && <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm text-amber-800">
+            <p>
+              {pending.length - conflictedPending > 0 && `${pending.length - conflictedPending} marcação(ões) aguardando sincronização.`}
+              {conflictedPending > 0 && `${pending.length - conflictedPending > 0 ? " " : ""}${conflictedPending} marcação(ões) precisam de análise.`}
+            </p>
+            {retryablePending && <button type="button" onClick={() => void flush()} className="rounded-md border border-amber-300 px-3 py-1.5 text-xs font-semibold text-amber-950 hover:bg-amber-100">
+              Tentar enviar novamente
+            </button>}
+          </div>}
         </article>
         <aside className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
           <p className="text-xs font-bold tracking-[.14em] text-slate-500">HORAS TRABALHADAS HOJE</p>
