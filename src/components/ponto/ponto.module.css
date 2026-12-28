@@ -1,0 +1,58 @@
+.app {
+  --nexus: #0b3d91;
+  --clinical: #2e7dd7;
+  --cyan: #52d1e6;
+  --graphite: #2e2e2e;
+  --neutral: #d9d9d9;
+  --off-white: #f7f8fa;
+  --navy: var(--nexus);
+  --gold-dark: var(--clinical);
+  --gold: var(--cyan);
+  --gold-light: var(--cyan);
+  --ink: var(--graphite);
+
+  border-radius: 1.5rem;
+  background: var(--off-white);
+  color: var(--graphite);
+  font-family: Poppins, "Segoe UI", sans-serif;
+  padding: clamp(1rem, 3vw, 2rem);
+}
+
+.app :global(.font-serif),
+.app :global(.font-sans) {
+  font-family: Poppins, "Segoe UI", sans-serif;
+}
+
+.app :global(button) {
+  -webkit-tap-highlight-color: transparent;
+}
+
+.app :global(button:focus-visible),
+.app :global(a:focus-visible),
+.app :global(input:focus-visible) {
+  outline-color: var(--clinical);
+}
+
+.app :global(article) {
+  border-color: #dce4ee;
+  box-shadow: 0 8px 24px rgba(11, 61, 145, 0.045);
+}
+
+.app :global(table th) {
+  color: #52647b;
+  font-weight: 600;
+}
+
+.app :global(input) {
+  border-color: #cbd5e1;
+  border-radius: 0.65rem;
+  min-height: 2.5rem;
+}
+
+@media (max-width: 640px) {
+  .app {
+    border-radius: 0;
+    margin-inline: -1rem;
+    padding-inline: 1rem;
+  }
+}

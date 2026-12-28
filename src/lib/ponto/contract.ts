@@ -23,7 +23,7 @@ function evidence(value: unknown, name: "location" | "photo") {
 }
 
 function validPhotoPath(value: unknown) {
-  return typeof value === "string" && /^ponto-evidencias\/[0-9a-f-]{36}\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.jpg$/i.test(value);
+  return typeof value === "string" && /^ponto-evidencias\/[0-9a-f-]{36}\/[0-9a-f-]{36}\/(?:[0-9a-f-]{36}\.jpg|teste\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.jpg)$/i.test(value);
 }
 
 export function parseMarkCommand(value: unknown): MarkCommand {

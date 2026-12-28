@@ -24,7 +24,7 @@ CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(
 CREATE TABLE comercial_360.empresas (empresa_id uuid primary key);
 CREATE TABLE erp.portal_usuarios (email text, nome text, ativo integer);
 CREATE TABLE storage.objects (bucket_id text not null, name text not null, owner uuid);
-CREATE FUNCTION storage.foldername(text) RETURNS text[] LANGUAGE sql IMMUTABLE AS $ SELECT string_to_array($1,'/') $;
+CREATE FUNCTION storage.foldername(text) RETURNS text[] LANGUAGE sql IMMUTABLE AS $$ SELECT string_to_array($1,'/') $$;
 ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
 GRANT INSERT ON storage.objects TO authenticated;
 GRANT USAGE ON SCHEMA ponto TO authenticated;

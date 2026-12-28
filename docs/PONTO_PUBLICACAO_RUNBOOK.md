@@ -28,3 +28,24 @@ O procedimento genérico de publicação da Web App também consta em `docs/ASSE
 O GitHub conectado permite consultar e mesclar PRs, mas não oferece uma ação de deploy da Web App da Hostinger. Os workflows do repositório não publicam em produção. Sem uma sessão autenticada no hPanel ou uma integração de publicação autorizada, parar após o merge e solicitar autenticação; não chamar o preview de produção nem declarar publicação concluída.
 
 Não criar uma nova Web App, alterar variáveis, credenciais, banco, migrations ou configuração de hospedagem para contornar esse bloqueio.
+
+## Modo de teste isolado
+
+- A autorização do modo de teste é verificada no servidor pelo e-mail autenticado `projetos@grupocapuzzo.com`, pela empresa Ether Nexus e pelo vínculo ativo do usuário.
+- Os registros de teste ficam em `ponto.marcacoes_teste`, com unicidade por usuário, empresa, sessão, dia de Brasília e tipo de marcação. A tabela é imutável e não alimenta consultas reais.
+- Fotos de teste continuam no bucket privado `ponto-evidencias`, em caminhos separados por usuário, empresa, `teste` e sessão. A política de upload exige a autorização de teste no banco.
+- O IndexedDB mantém a sessão e a fila offline separadas por modo e sessão; registros antigos sem modo continuam sendo tratados como reais.
+- `Reiniciar teste` abre uma sessão nova sem apagar filas ou evidências antigas. Registros pendentes de sessões anteriores continuam identificados como teste e sincronizam pelo endpoint de teste.
+- A aba Equipe no modo de teste consulta apenas o painel e os detalhes de teste; os registros não entram nos indicadores reais nem no CSV real.
+
+## Verificações funcionais da interface
+
+- A aba Equipe atualiza a cada 60 segundos enquanto está visível e mantém os filtros e o painel de detalhes abertos.
+- Para validar câmera, localização e fila offline de ponta a ponta, é necessária a sessão autenticada `projetos@grupocapuzzo.com` em dispositivo com câmera e localização; testes automatizados locais não substituem essa validação física.
+
+## Registro desta atualização
+
+- A migration `20261228214025_ponto_modo_teste_isolado` foi aplicada no projeto operacional confirmado.
+- Validações no banco: autorização do login e da empresa previstos, leitura RLS restrita, sem permissão de escrita direta na tabela de teste, bucket privado, sequência completa e idempotência, bloqueio de segunda entrada/saída, horário offline original, e uma única vencedora em duas chamadas concorrentes.
+- As verificações transacionais da sequência e do evento offline foram revertidas. A concorrência foi testada com duas chamadas simultâneas na tabela isolada de teste; uma marcação de teste permaneceu nela e uma auditoria correspondente foi gravada. Os totais das tabelas reais permaneceram inalterados.
+- A captura real da webcam e do GPS e a sincronização do navegador offline ainda exigem validação física no Portal; os testes automatizados não comprovam hardware nem ciclo real de rede.

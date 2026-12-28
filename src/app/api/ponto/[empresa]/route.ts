@@ -15,26 +15,47 @@ function fail(error: unknown) {
 export async function GET(_request: Request, { params }: { params: Promise<{ empresa: string }> }) {
   try {
     const { empresa } = await params;
+    const query = new URL(_request.url).searchParams;
+    const testMode = query.get("modo") === "teste";
+    const testSessionId = query.get("sessao");
+    if (testMode && (!testSessionId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(testSessionId))) {
+      return Response.json({ code: "invalid_test_session" }, { status: 400, headers });
+    }
     const db = await createSupabaseServerClient();
     const { data: auth } = await db.auth.getUser();
     if (!auth.user) return Response.json({ code: "session_required" }, { status: 401, headers });
-    const result = await (db as unknown as PontoClient).schema("ponto").rpc("meu_ponto", { p_empresa: empresa });
+    const client = (db as unknown as PontoClient).schema("ponto");
+    const rpc = testMode ? "meu_ponto_teste" : "meu_ponto";
+    const args = testMode ? { p_empresa: empresa, p_sessao_id: testSessionId } : { p_empresa: empresa };
+    const result = await client.rpc(rpc, args);
     if (result.error) return Response.json({ code: result.error.code === "42501" ? "ponto_forbidden" : "ponto_unavailable" }, { status: result.error.code === "42501" ? 403 : 503, headers });
-    return Response.json(result.data, { headers });
+    if (testMode) return Response.json(result.data, { headers });
+
+    const identity = await client.rpc("identidade_ponto", { p_empresa: empresa });
+    if (identity.error) return Response.json({ code: identity.error.code === "42501" ? "ponto_forbidden" : "ponto_unavailable" }, { status: identity.error.code === "42501" ? 403 : 503, headers });
+    return Response.json({ ...(result.data as Record<string, unknown>), ...(identity.data as Record<string, unknown>) }, { headers });
   } catch (error) { return fail(error); }
 }
 
 export async function POST(request: Request, { params }: { params: Promise<{ empresa: string }> }) {
   try {
     const { empresa } = await params;
-    const command = parseMarkCommand(await readJson(request, process.env.NODE_ENV === "production" ? "https://portal.grupocapuzzo.com.br" : undefined));
+    const body = await readJson(request, process.env.NODE_ENV === "production" ? "https://portal.grupocapuzzo.com.br" : undefined);
+    const command = parseMarkCommand(body);
+    const testMode = new URL(request.url).searchParams.get("modo") === "teste";
+    const testSessionId = body && typeof body === "object" && !Array.isArray(body)
+      ? (body as Record<string, unknown>).testSessionId : undefined;
+    if (testMode && (typeof testSessionId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(testSessionId))) {
+      return Response.json({ code: "invalid_test_session" }, { status: 400, headers });
+    }
     if (command.companyId !== empresa) throw new Error("invalid_company");
     const idempotencyKey = request.headers.get("Idempotency-Key");
     if (idempotencyKey && idempotencyKey !== command.commandId) throw new Error("invalid_command_id");
     const db = await createSupabaseServerClient();
     const { data: auth } = await db.auth.getUser();
     if (!auth.user) return Response.json({ code: "session_required" }, { status: 401, headers });
-    const result = await (db as unknown as PontoClient).schema("ponto").rpc("registrar_marcacao_offline", {
+    const result = await (db as unknown as PontoClient).schema("ponto").rpc(testMode ? "registrar_marcacao_teste" : "registrar_marcacao_offline", {
+      ...(testMode ? { p_sessao_id: testSessionId } : {}),
       p_empresa: command.companyId, p_tipo: command.kind, p_command_id: command.commandId,
       p_estado_localizacao: command.location.state, p_latitude: command.location.latitude ?? null, p_longitude: command.location.longitude ?? null, p_precisao_metros: command.location.accuracyMeters ?? null,
       p_estado_foto: command.photo.state, p_foto_caminho: command.photo.storagePath ?? null,
