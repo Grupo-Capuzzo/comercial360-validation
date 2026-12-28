@@ -4,6 +4,7 @@ import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 
 const migration = await readFile(new URL("../supabase/migrations/20261228155333_ponto_jornada_diaria_offline.sql", import.meta.url), "utf8");
+const storageMigration = await readFile(new URL("../supabase/migrations/20261228183923_ponto_storage_upload_authorization.sql", import.meta.url), "utf8");
 const usuario = "68c4c5c8-d378-4969-b4e5-551ef7e1124c";
 const empresa = "eedb1f91-0f95-4072-a80c-ff216f97e8de";
 
@@ -23,6 +24,11 @@ CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(
 CREATE TABLE comercial_360.empresas (empresa_id uuid primary key);
 CREATE TABLE erp.portal_usuarios (email text, nome text, ativo integer);
 CREATE TABLE storage.objects (bucket_id text not null, name text not null, owner uuid);
+CREATE FUNCTION storage.foldername(text) RETURNS text[] LANGUAGE sql IMMUTABLE AS $ SELECT string_to_array($1,'/') $;
+ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
+GRANT INSERT ON storage.objects TO authenticated;
+GRANT USAGE ON SCHEMA ponto TO authenticated;
+GRANT USAGE ON SCHEMA storage TO authenticated;
 CREATE TABLE ponto.vinculos (usuario_id uuid not null, empresa_id uuid not null, ativo boolean not null default true);
 CREATE TABLE ponto.marcacoes (
   marcacao_id uuid primary key default gen_random_uuid(), usuario_id uuid not null, empresa_id uuid not null,
@@ -82,6 +88,7 @@ test("migration preserves legacy marks and enforces daily states using Brasilia-
           ((date_trunc('day',now() AT TIME ZONE 'America/Sao_Paulo') - interval '1 day') AT TIME ZONE 'America/Sao_Paulo'));
     `);
     await db.exec(migration);
+    await db.exec(storageMigration);
     await db.query(`SELECT set_config('request.jwt.claim.sub',$1,false)`, [usuario]);
 
     const preserved = await db.query(`
@@ -163,6 +170,28 @@ test("migration preserves legacy marks and enforces daily states using Brasilia-
 
     const count = await db.query("SELECT count(*)::int AS qtd FROM ponto.marcacoes WHERE usuario_id=$1::uuid AND empresa_id=$2::uuid", [usuario, empresa]);
     assert.equal(count.rows[0].qtd, 9, "legacy rows, current-day flow, late offline event and one concurrent winner remain distinct");
+
+    await db.exec("SET ROLE authenticated");
+    await db.query("SELECT set_config('request.jwt.claim.sub',$1,true)", [usuario]);
+    const access = await db.query(`
+      SELECT ponto_private.pode_enviar_evidencia($1) AS own_company,
+        ponto_private.pode_enviar_evidencia('00000000-0000-0000-0000-000000000000') AS other_company,
+        has_table_privilege('authenticated','ponto.vinculos','SELECT') AS can_read_links
+    `, [empresa]);
+    assert.equal(access.rows[0].own_company, true);
+    assert.equal(access.rows[0].other_company, false);
+    assert.equal(access.rows[0].can_read_links, false);
+    await db.query(`
+      INSERT INTO storage.objects(bucket_id,name,owner)
+      VALUES ('ponto-evidencias',$1,$2::uuid)
+    `, [`${usuario}/${empresa}/policy-probe.jpg`, usuario]);
+    await assert.rejects(
+      db.query(`INSERT INTO storage.objects(bucket_id,name,owner)
+        VALUES ('ponto-evidencias',$1,$2::uuid)`,
+      [`${usuario}/00000000-0000-0000-0000-000000000000/blocked.jpg`, usuario]),
+      error => error.code === "42501",
+    );
+    await db.exec("RESET ROLE");
   } finally {
     await db.close();
   }
