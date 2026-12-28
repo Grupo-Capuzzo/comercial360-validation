@@ -7,6 +7,8 @@ export type EvidenceState = typeof evidenceStates[number];
 export type MarkCommand = {
   companyId: string;
   commandId: string;
+  occurredAt?: string;
+  offline: boolean;
   kind: MarkKind;
   location: { state: EvidenceState; latitude?: number; longitude?: number; accuracyMeters?: number };
   photo: { state: EvidenceState; storagePath?: string };
@@ -28,6 +30,9 @@ export function parseMarkCommand(value: unknown): MarkCommand {
   if (!isRecord(value)) throw new Error("invalid_mark_command");
   if (typeof value.companyId !== "string" || !uuid.test(value.companyId)) throw new Error("invalid_company");
   if (typeof value.commandId !== "string" || !uuid.test(value.commandId)) throw new Error("invalid_command_id");
+  if (value.occurredAt !== undefined && (typeof value.occurredAt !== "string" || Number.isNaN(Date.parse(value.occurredAt)))) throw new Error("invalid_occurrence_time");
+  if (value.offline !== undefined && typeof value.offline !== "boolean") throw new Error("invalid_offline_state");
+  if (value.offline === true && value.occurredAt === undefined) throw new Error("invalid_occurrence_time");
   if (!markKinds.includes(value.kind as MarkKind)) throw new Error("invalid_mark_kind");
   const location = evidence(value.location, "location");
   const photo = evidence(value.photo, "photo");
@@ -44,8 +49,9 @@ export function parseMarkCommand(value: unknown): MarkCommand {
   }
   return {
     companyId: value.companyId, commandId: value.commandId, kind: value.kind as MarkKind,
+    ...(value.occurredAt !== undefined ? { occurredAt: value.occurredAt as string } : {}),
+    offline: value.offline === true,
     location: { state: location.state as EvidenceState, ...(location.state === "coletada" ? { latitude: location.latitude as number, longitude: location.longitude as number, accuracyMeters: location.accuracyMeters as number } : {}) },
     photo: { state: photo.state as EvidenceState, ...(photo.state === "coletada" ? { storagePath: photo.storagePath as string } : {}) },
   };
 }
-
