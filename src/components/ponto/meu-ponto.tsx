@@ -98,7 +98,7 @@ export function MeuPonto({ empresa, onGestao }: { empresa: string; onGestao?: (v
   const [sending, setSending] = useState(false);
   const video = useRef<HTMLVideoElement | null>(null);
   const stream = useRef<MediaStream | null>(null);
-  const locationAttempt = useRef<{ commandId: string; promise: Promise<LocationResult> } | null>(null);
+  const locationAttempt = useRef<({ commandId: string } & LocationCapture) | null>(null);
   const flushing = useRef(false);
 
   const refreshPending = useCallback(async (userId: string) => {
