@@ -21,7 +21,7 @@ O procedimento genérico de publicação da Web App também consta em `docs/ASSE
 - As PRs #97, #98, #99 e #100 foram mescladas. O registro da PR #100 mostra verificação por navegação no Portal após o merge, mas não registra ação de deploy no hPanel. A declaração anterior de publicação não tinha evidência de deploy vinculada.
 - As PRs #101 e #103 receberam comentários automáticos da Hostinger com URLs de **preview** e SHAs de branch. Os comentários dizem que essas prévias são removidas ao fechar o PR; não são registros de produção.
 - A PR #103 foi mesclada na `main` no commit `6a45513b5e3853b9d3f13adcff860d819c17e883`.
-- Após esse merge, a rota real ainda mostrou o texto anterior de localização na aba Equipe. Portanto, esse commit não foi confirmado como servido em produção.
+- Imediatamente após o merge, a rota real ainda mostrava o texto anterior de localização. Depois, em uma nova leitura do Portal, a Equipe passou a mostrar “Baixa precisão (aprox. 5.000 m)” e “Essa localização não comprova presença física”, além da classificação aproximada para 115 m. Isso confirma que a correção da interface está servida no Portal. O hPanel continua sem sessão autenticada, então o ID e o SHA internos do deploy não foram consultados.
 
 ## Acesso e bloqueios
 
