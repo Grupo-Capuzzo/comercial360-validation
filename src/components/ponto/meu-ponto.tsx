@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { offlineQueue, type OfflineMark } from "@/lib/ponto/offline-queue";
+import { captureLocation, type LocationCapture, type LocationResult } from "@/lib/ponto/location-capture.mjs";
 
 type Kind = "entrada" | "pausa" | "retorno" | "saida";
 type EvidenceState = "coletada" | "indisponivel" | "negada" | "nao_aplicavel";
@@ -28,7 +29,6 @@ type Data = {
   pendencias?: { data: string; ultima_marcacao: Kind }[];
   jornada?: { minutos_trabalhados: number; provisorio: boolean };
 };
-type LocationResult = { location: Evidence; text: string };
 type Draft = {
   kind: Kind;
   commandId: string;
@@ -60,37 +60,6 @@ function optionsAfter(kind?: Kind): Kind[] {
   if (kind === "pausa") return ["retorno"];
   if (kind === "retorno") return ["saida"];
   return [];
-}
-
-function locationTextFor(error: GeolocationPositionError) {
-  if (error.code === error.PERMISSION_DENIED) return { state: "negada" as const, text: "Permissão de localização negada. Você pode continuar e a ocorrência ficará registrada." };
-  if (error.code === error.TIMEOUT) return { state: "indisponivel" as const, text: "A localização demorou demais. Tente novamente ou continue sem ela." };
-  return { state: "indisponivel" as const, text: "A localização não está disponível. Tente novamente ou continue sem ela." };
-}
-
-function getLocation(): Promise<LocationResult> {
-  return new Promise(resolve => {
-    if (!navigator.geolocation) {
-      resolve({ location: { state: "indisponivel" }, text: "Este navegador não oferece localização. Você pode continuar sem ela." });
-      return;
-    }
-    navigator.geolocation.getCurrentPosition(
-      position => resolve({
-        location: {
-          state: "coletada",
-          latitude: position.coords.latitude,
-          longitude: position.coords.longitude,
-          accuracyMeters: position.coords.accuracy,
-        },
-        text: `Localização capturada com precisão aproximada de ${Math.round(position.coords.accuracy)} m.`,
-      }),
-      error => {
-        const result = locationTextFor(error);
-        resolve({ location: { state: result.state }, text: result.text });
-      },
-      { enableHighAccuracy: true, timeout: 20_000, maximumAge: 0 },
-    );
-  });
 }
 
 function cameraError(error: unknown) {
@@ -190,11 +159,15 @@ export function MeuPonto({ empresa, onGestao }: { empresa: string; onGestao?: (v
 
   useEffect(() => {
     void load();
-    return () => stopCamera();
+    return () => {
+      stopCamera();
+      locationAttempt.current?.cancel();
+    };
   }, [load, stopCamera]);
 
   function closeModal() {
     stopCamera();
+    locationAttempt.current?.cancel();
     locationAttempt.current = null;
     setDraft(null);
   }
@@ -203,9 +176,15 @@ export function MeuPonto({ empresa, onGestao }: { empresa: string; onGestao?: (v
     setDraft(current => current?.commandId === commandId
       ? { ...current, locationPending: true, locationText: "Obtendo localização…" }
       : current);
-    const promise = getLocation();
-    locationAttempt.current = { commandId, promise };
-    const result = await promise;
+    locationAttempt.current?.cancel();
+    const attempt = captureLocation(
+      navigator.geolocation ?? null,
+      candidate => setDraft(current => current?.commandId === commandId
+        ? { ...current, location: candidate.location, locationPending: true, locationText: candidate.text }
+        : current),
+    );
+    locationAttempt.current = { commandId, ...attempt };
+    const result = await attempt.promise;
     setDraft(current => current?.commandId === commandId
       ? { ...current, location: result.location, locationPending: false, locationText: result.text }
       : current);
