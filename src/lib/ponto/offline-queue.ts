@@ -1,4 +1,8 @@
+import { sameDailySlot } from "@/lib/ponto/offline-scope.mjs";
+
 export type OfflineMark = {
+  mode?: "real" | "teste";
+  testSessionId?: string;
   commandId: string;
   userId: string;
   companyId: string;
@@ -54,6 +58,8 @@ function readAll(): Promise<OfflineMark[]> {
 }
 
 function writeMark(mark: OfflineMark, enforceDailyLimit: boolean): Promise<void> {
+  const mode = mark.mode ?? "real";
+  if (mode === "teste" && (!mark.testSessionId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(mark.testSessionId))) return Promise.reject(new Error("test_session_required"));
   return openDatabase().then(db => new Promise((resolve, reject) => {
     const transaction = db.transaction(MARKS, "readwrite", { durability: "strict" });
     const store = transaction.objectStore(MARKS);
@@ -61,12 +67,7 @@ function writeMark(mark: OfflineMark, enforceDailyLimit: boolean): Promise<void>
     let duplicate = false;
     request.onsuccess = () => {
       if (enforceDailyLimit) {
-        const day = eventDay(mark.occurredAt);
-        duplicate = request.result.some(existing =>
-          existing.commandId !== mark.commandId && existing.userId === mark.userId
-          && existing.companyId === mark.companyId && existing.kind === mark.kind
-          && eventDay(existing.occurredAt) === day,
-        );
+        duplicate = request.result.some(existing => sameDailySlot(existing, mark, eventDay));
       }
       if (duplicate) {
         transaction.abort();
@@ -105,6 +106,29 @@ function readSnapshot<T>(key: string): Promise<T | null> {
   }));
 }
 
+function getOrCreateTestSession(userId: string, companyId: string): Promise<string> {
+  return openDatabase().then(db => new Promise((resolve, reject) => {
+    const key = `${userId}:${companyId}:sessao-teste`;
+    const transaction = db.transaction(SNAPSHOTS, "readwrite", { durability: "strict" });
+    const store = transaction.objectStore(SNAPSHOTS);
+    const request = store.get(key) as IDBRequest<Snapshot | undefined>;
+    let sessionId = "";
+    request.onsuccess = () => {
+      const current = request.result?.data as { sessionId?: string } | undefined;
+      if (current?.sessionId) {
+        sessionId = current.sessionId;
+        return;
+      }
+      sessionId = crypto.randomUUID();
+      store.put({ key, userId, companyId, data: { sessionId }, savedAt: Date.now() } satisfies Snapshot);
+    };
+    request.onerror = () => transaction.abort();
+    transaction.oncomplete = () => { db.close(); resolve(sessionId); };
+    transaction.onabort = () => { db.close(); reject(transaction.error ?? new Error("test_session_storage_failed")); };
+    transaction.onerror = () => { db.close(); reject(transaction.error ?? new Error("test_session_storage_failed")); };
+  }));
+}
+
 export const offlineQueue = {
   add: async (mark: OfflineMark) => writeMark(mark, true),
   update: async (mark: OfflineMark) => writeMark(mark, false),
@@ -116,9 +140,18 @@ export const offlineQueue = {
     transaction.onerror = () => { db.close(); reject(transaction.error ?? new Error("offline_remove_failed")); };
   })),
   list: readAll,
-  saveSnapshot: (userId: string, companyId: string, data: unknown) => writeSnapshot({
-    key: `${userId}:${companyId}`, userId, companyId, data, savedAt: Date.now(),
+  saveSnapshot: (userId: string, companyId: string, data: unknown, mode: "real" | "teste" = "real", sessionId?: string) => writeSnapshot({
+    key: mode === "teste" ? `${userId}:${companyId}:teste:${sessionId ?? ""}` : `${userId}:${companyId}`,
+    userId, companyId, data, savedAt: Date.now(),
   }),
-  loadSnapshot: <T>(userId: string, companyId: string) => readSnapshot<T>(`${userId}:${companyId}`),
+  loadSnapshot: <T>(userId: string, companyId: string, mode: "real" | "teste" = "real", sessionId?: string) =>
+    readSnapshot<T>(mode === "teste" ? `${userId}:${companyId}:teste:${sessionId ?? ""}` : `${userId}:${companyId}`),
+  getTestSession: getOrCreateTestSession,
+  newTestSession: async (userId: string, companyId: string) => {
+    const key = `${userId}:${companyId}:sessao-teste`;
+    const sessionId = crypto.randomUUID();
+    await writeSnapshot({ key, userId, companyId, data: { sessionId }, savedAt: Date.now() });
+    return sessionId;
+  },
   day: eventDay,
 };
