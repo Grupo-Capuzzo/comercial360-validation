@@ -11,6 +11,22 @@ export function photoStillPending(mark) {
   return mark.photoState === "coletada" && Boolean(mark.photo) && !mark.uploadedPath;
 }
 
+export function shouldSendWithOriginalTime(mark, now = new Date()) {
+  if (mark.serverConfirmedAt || mark.offline) return false;
+  if (mark.error) return true;
+
+  const dayInBrasilia = value => new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Sao_Paulo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(value));
+
+  const occurredAt = Date.parse(mark.occurredAt ?? "");
+  if (!Number.isFinite(occurredAt)) return false;
+  return dayInBrasilia(occurredAt) !== dayInBrasilia(now);
+}
+
 export function mergeHistoryMarks(serverMarks, localMarks) {
   const byCommand = new Map(localMarks.map(mark => [mark.commandId, mark]));
   const serverCommands = new Set();
