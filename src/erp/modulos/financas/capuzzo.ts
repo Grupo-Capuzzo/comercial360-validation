@@ -239,7 +239,7 @@ export function registrar() {
     const ultimas = await d.q(`SELECT mc.*, cd.code, COALESCE(SUM(i.income_value),0) total, COUNT(i.id) itens
                      FROM monthly_calculations mc LEFT JOIN condominiums cd ON cd.id = mc.condominium_id
                      LEFT JOIN monthly_calculation_items i ON i.monthly_calculation_id = mc.id
-                     GROUP BY mc.id, cd.code ORDER BY mc.calculation_year DESC, mc.calculation_month DESC, mc.id DESC LIMIT 6`);
+                     GROUP BY mc.id, mc.calculation_month, mc.calculation_year, mc.condominium_id, mc.agro_special_rate, mc.calculated_at, mc.notes, cd.code ORDER BY mc.calculation_year DESC, mc.calculation_month DESC, mc.id DESC LIMIT 6`);
     let periodo = request().args.get("periodo", "12m");
     if (!/^\d{4}$/.test(periodo)) periodo = "12m";
     const [mov, anos] = await _movimento_mensal(periodo);
@@ -274,17 +274,21 @@ export function registrar() {
   get("financas.cond_cotistas", "/financas/<slug>/condominios/cotistas", async (slug: string) => {
     const e = await _so_capuzzo(slug);
     const busca = String(request().args.get("q") || "").trim();
-    let sql = `SELECT cl.*, COUNT(s.id) FILTER (WHERE s.status='ativa') cotas_ativas,
-                    COALESCE(SUM(s.share_value) FILTER (WHERE s.status='ativa'), 0) valor,
-                    COUNT(s.id) FILTER (WHERE s.status='pendente') pendentes,
-                    MIN(s.maturity_date) FILTER (WHERE s.status='ativa' AND s.maturity_date >= date('now')) prox_venc
-             FROM clients cl LEFT JOIN shares s ON s.client_id = cl.id WHERE 1=1`;
+    // Agrega as cotas numa subconsulta: clients é view no banco novo e não aceita "GROUP BY cl.id" com "cl.*".
+    let sql = `SELECT cl.*, COALESCE(x.cotas_ativas, 0) cotas_ativas, COALESCE(x.valor, 0) valor,
+                    COALESCE(x.pendentes, 0) pendentes, x.prox_venc
+             FROM clients cl LEFT JOIN (
+               SELECT s.client_id, COUNT(s.id) FILTER (WHERE s.status='ativa') cotas_ativas,
+                      SUM(s.share_value) FILTER (WHERE s.status='ativa') valor,
+                      COUNT(s.id) FILTER (WHERE s.status='pendente') pendentes,
+                      MIN(s.maturity_date) FILTER (WHERE s.status='ativa' AND s.maturity_date >= date('now')) prox_venc
+               FROM shares s GROUP BY s.client_id) x ON x.client_id = cl.id WHERE 1=1`;
     const par: any[] = [];
     if (busca) {
       sql += " AND (cl.full_name LIKE ? OR cl.cpf LIKE ? OR cl.email LIKE ?)";
       par.push(`%${busca}%`, `%${d.so_digitos(busca) || busca}%`, `%${busca}%`);
     }
-    sql += " GROUP BY cl.id ORDER BY valor DESC, cl.full_name";
+    sql += " ORDER BY valor DESC, cl.full_name";
     const lista = await d.q(sql, par);
     return render_template("financas/cap/cond_cotistas.html", await _ctx_prod(e, "cond_cotistas", { lista, busca }));
   });
@@ -343,7 +347,7 @@ export function registrar() {
                           COUNT(DISTINCT i.client_id) clientes
                    FROM monthly_calculations mc LEFT JOIN condominiums cd ON cd.id = mc.condominium_id
                    LEFT JOIN monthly_calculation_items i ON i.monthly_calculation_id = mc.id
-                   GROUP BY mc.id, cd.code, cd.name ORDER BY mc.calculation_year DESC, mc.calculation_month DESC, mc.id DESC`);
+                   GROUP BY mc.id, mc.calculation_month, mc.calculation_year, mc.condominium_id, mc.agro_special_rate, mc.calculated_at, mc.notes, cd.code, cd.name ORDER BY mc.calculation_year DESC, mc.calculation_month DESC, mc.id DESC`);
     const meses = new Map<string, any>();
     for (const a of lista) {
       const k = `${a.calculation_year}|${a.calculation_month}`;

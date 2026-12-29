@@ -380,7 +380,7 @@ export async function get_monthly_calculations(year: number | null = null, month
     if (year) { sql += " AND mc.calculation_year = ?"; params.push(year); }
     if (month) { sql += " AND mc.calculation_month = ?"; params.push(month); }
     // Postgres exige cd.name no GROUP BY (no SQLite era implícito)
-    sql += " GROUP BY mc.id, cd.name ORDER BY mc.calculation_year DESC, mc.calculation_month DESC, mc.id DESC";
+    sql += " GROUP BY mc.id, mc.calculation_month, mc.calculation_year, mc.condominium_id, mc.agro_special_rate, mc.calculated_at, mc.notes, cd.name ORDER BY mc.calculation_year DESC, mc.calculation_month DESC, mc.id DESC";
     return (await conn.execute(sql, params)).fetchall();
   } finally { await conn.close(); }
 }
@@ -1072,7 +1072,7 @@ export async function delete_monthly_calculation(calculation_id: number): Promis
                LEFT JOIN condominiums cd ON cd.id = mc.condominium_id
                LEFT JOIN monthly_calculation_items mci ON mci.monthly_calculation_id = mc.id
                WHERE mc.id = ?
-               GROUP BY mc.id, cd.name`,
+               GROUP BY mc.id, mc.calculation_month, mc.calculation_year, mc.condominium_id, mc.agro_special_rate, mc.calculated_at, mc.notes, cd.name`,
       [calculation_id],
     )).fetchone();
     if (!row) throw new ValueError(`Apuração ID ${calculation_id} não encontrada.`);
