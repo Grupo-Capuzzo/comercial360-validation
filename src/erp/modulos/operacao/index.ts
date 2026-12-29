@@ -464,7 +464,7 @@ export function registrar() {
     const p2 = [slug, desde, ...ids_u];
     const gastoP = _q(`SELECT t.id, t.titulo, CAST(SUM(${SEG("COALESCE(tt.fim, ?)")} - ${SEG("tt.inicio")}) AS bigint) AS s ` +
       "FROM operacao_tarefa_tempo tt JOIN operacao_tarefas t ON t.id = tt.tarefa_id " +
-      `WHERE t.empresa_slug = ? AND tt.inicio >= ?${filtro_u} GROUP BY t.id ORDER BY s DESC LIMIT 8`,
+      `WHERE t.empresa_slug = ? AND tt.inicio >= ?${filtro_u} GROUP BY t.id, t.titulo ORDER BY s DESC LIMIT 8`,
       [_iso(_agora()), ...p2]);
     const alvo = alvo_id || u.id;
     const dias = Array.from({ length: 7 }, (_, k) => hoje.addDays(k - 6));
