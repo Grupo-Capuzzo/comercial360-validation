@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mergeHistoryMarks, photoForRegistration, photoStillPending, syncFailureMessage, syncStateLabel } from "../src/lib/ponto/sync-state.mjs";
+import { mergeHistoryMarks, photoForRegistration, photoStillPending, shouldSendWithOriginalTime, syncFailureMessage, syncStateLabel } from "../src/lib/ponto/sync-state.mjs";
 
 const captured = {
   commandId: "11111111-1111-4111-8111-111111111111",
@@ -61,5 +61,17 @@ test("API, authorization and Storage failures are not reported as offline", () =
   assert.match(syncFailureMessage("ponto_forbidden", captured), /não autorizou/);
   assert.match(syncFailureMessage("server_error", captured), /servidor/);
   assert.match(syncFailureMessage("network_error", captured), /Sem resposta/);
+});
+
+test("a failed pending mark from a prior Brasilia day keeps its original event time on retry", () => {
+  const mark = { ...captured, serverConfirmedAt: undefined, offline: false, error: "Falha anterior" };
+  assert.equal(shouldSendWithOriginalTime(mark, new Date("2026-12-30T15:00:00.000Z")), true);
+  assert.equal(mark.occurredAt, "2026-12-29T15:23:11.000Z");
+});
+
+test("same-day first attempts and server-confirmed photo retries keep their online semantics", () => {
+  const sameDay = { ...captured, serverConfirmedAt: undefined, offline: false, error: undefined };
+  assert.equal(shouldSendWithOriginalTime(sameDay, new Date("2026-12-29T16:00:00.000Z")), false);
+  assert.equal(shouldSendWithOriginalTime(captured, new Date("2026-12-30T15:00:00.000Z")), false);
 });
 
