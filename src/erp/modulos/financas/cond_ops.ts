@@ -367,6 +367,35 @@ export function registrar() {
     return _proxy(acao === "renovar" ? "cotas_renovar_lote" : "cotas_marcar_retirada_lote");
   });
 
+  // Finaliza em lote as retiradas selecionadas (cada cota na sua própria data efetiva).
+  post("financas.cond_cotas_finalizar_lote", "/financas/<slug>/condominios/cotas/lote/finalizar", async (slug: string) => {
+    await _so_capuzzo(slug);
+    _csrf();
+    const ids = B()._parse_share_ids_from_form() as number[];
+    const volta = redirect(_u("cond_vencimentos") + "?aba=retiradas");
+    if (!ids.length) { flash("Nenhuma cota selecionada.", "error"); return volta; }
+    const hoje = PyDate.today().isoformat();
+    try {
+      const r = await B().criar_backup();
+      if (r) await B().register_backup(r.name, r.path, `pre-finalize-withdrawal-lote-${ids.length}`);
+    } catch { /* ignora */ }
+    const ok: string[] = [], erros: string[] = [];
+    for (const sid of ids) {
+      const c = await B().get_share_by_id(sid);
+      if (!c) { erros.push(`cota id ${sid}: não encontrada`); continue; }
+      const eff = String(c.withdrawal_effective_date || "").slice(0, 10);
+      if (!Number(c.withdrawal_requested)) { erros.push(`cota ${c.share_number}: não está em retirada`); continue; }
+      if (!eff || eff > hoje) { erros.push(`cota ${c.share_number}: data efetiva ${eff || "vazia"} ainda não chegou`); continue; }
+      try {
+        await B().finalize_withdrawal(sid, "Retirada finalizada em lote via Finanças → Vencimentos e retiradas");
+        ok.push(String(c.share_number));
+      } catch (e: any) { erros.push(`cota ${c.share_number}: ${String(e?.message ?? e)}`); }
+    }
+    if (ok.length) flash(`${ok.length} retirada(s) finalizada(s) e cota(s) inativada(s): ${ok.join(", ")}. Registrado no log de auditoria.`, "success");
+    for (const x of erros) flash(x, "error");
+    return volta;
+  });
+
   // ───────────────────────── apuração ─────────────────────────
   route("financas.cond_apuracao_nova", "/financas/<slug>/condominios/apuracoes/nova", ["GET", "POST"], async (slug: string) => {
     const e = await _so_capuzzo(slug);
