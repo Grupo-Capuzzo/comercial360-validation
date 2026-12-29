@@ -127,9 +127,11 @@ function addEvent(c: any, id: number, autor: number | null, tipo: string, texto:
     [id, autor, tipo, texto, compartilhado, agora()]);
 }
 async function enqueue(c: any, loteId: number, solicitacaoId: number | null, channel: string, evento: string, destination: string, key: string) {
+  // Sem ON CONFLICT: orc_pub_notificacoes é view no banco novo. A chave de idempotência continua única na tabela.
+  if ((await c.execute("SELECT 1 FROM orc_pub_notificacoes WHERE idempotencia_key = ?", [key])).fetchone()) return;
   await c.execute(
     "INSERT INTO orc_pub_notificacoes (lote_id, solicitacao_id, canal, evento, destinatario, payload, estado, idempotencia_key, tentativas, proxima_tentativa_em, criado_em, atualizado_em) " +
-    "VALUES (?, ?, ?, ?, ?, ?, 'pendente', ?, 0, ?, ?, ?) ON CONFLICT (idempotencia_key) DO NOTHING",
+    "VALUES (?, ?, ?, ?, ?, ?, 'pendente', ?, 0, ?, ?, ?)",
     [loteId, solicitacaoId, channel, evento, destination, {}, key, agora(), agora(), agora()]);
 }
 

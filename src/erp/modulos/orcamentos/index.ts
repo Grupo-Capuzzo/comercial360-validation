@@ -755,7 +755,12 @@ export function registrar() {
       const k = `p_${c.id}_${it.id}`;
       if (!f.has(k)) continue;
       const v = d.para_centavos(f.get(k));
-      if (v && v > 0) { await run("INSERT INTO orc_precos (cotacao_id, item_id, preco_unit) VALUES (?, ?, ?) ON CONFLICT (cotacao_id, item_id) DO UPDATE SET preco_unit = excluded.preco_unit", [c.id, it.id, v]); n++; }
+      if (v && v > 0) {
+        // Sem ON CONFLICT: orc_precos é view no banco novo. Apaga e grava de novo o preço do par.
+        await run("DELETE FROM orc_precos WHERE cotacao_id = ? AND item_id = ?", [c.id, it.id]);
+        await run("INSERT INTO orc_precos (cotacao_id, item_id, preco_unit) VALUES (?, ?, ?)", [c.id, it.id, v]);
+        n++;
+      }
       else await run("DELETE FROM orc_precos WHERE cotacao_id = ? AND item_id = ?", [c.id, it.id]);
     }
     await recalcular_cotacoes(oid);
