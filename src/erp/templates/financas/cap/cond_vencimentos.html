@@ -3,7 +3,13 @@
 {% block fin_titulo %}Vencimentos e retiradas{% endblock %}
 {% block fin_conteudo %}
 {% set aqui = request.full_path.rstrip('?') %}
-{% call m.cabecalho('Vencimentos e retiradas', 'Renove, marque retiradas e finalize as saídas — individualmente ou em lote.') %}{% endcall %}
+{% call m.cabecalho('Vencimentos e retiradas', 'Renove, marque retiradas e finalize as saídas — individualmente ou em lote.') %}
+  <form method="post" action="{{ url_for('financas.cond_recalcular_previsoes', slug=empresa.slug) }}"
+        onsubmit="var b=this.querySelector('button');b.disabled=true;b.lastChild.textContent=' Recalculando…';">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <button type="submit" class="btn-pill outline fin-btn" title="Gera/atualiza no contas a pagar as previsões futuras de rendimentos e retiradas de todos os cotistas, somadas por cliente e produto. Lançamentos já pagos não mudam.">{{ ic('autorenew') }} Recalcular previsões dos cotistas</button>
+  </form>
+{% endcall %}
 <div class="pr-abas">
   <a class="{{ 'on' if aba == 'vencimentos' }}" href="?aba=vencimentos&dias={{ dias }}">Próximos vencimentos</a>
   <a class="{{ 'on' if aba == 'vencidas' }}" href="?aba=vencidas">Vencidas sem renovação</a>

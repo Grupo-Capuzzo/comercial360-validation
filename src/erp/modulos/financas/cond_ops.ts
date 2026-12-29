@@ -223,6 +223,15 @@ export function registrar() {
       return resp;
     });
 
+  // Recalcula no contas a pagar as previsões futuras (rendimentos e retiradas) de todos os cotistas.
+  post("financas.cond_recalcular_previsoes", "/financas/<slug>/condominios/vencimentos/recalcular-previsoes", async (slug: string) => {
+    await _so_capuzzo(slug);
+    _csrf();
+    const resp = makeResponse(await viewFunction("condominios_recalcular_previsoes")({}));
+    resp.headers.set("location", _u("cond_vencimentos"));
+    return resp;
+  });
+
   // ───────────────────────── cotas ─────────────────────────
   get("financas.cond_cotas_sugerir", "/financas/<slug>/condominios/cotas/sugerir/<int:cond_id>/<int:qty>", async (slug: string, cond_id: number, qty: number) => {
     await _so_capuzzo(slug);
