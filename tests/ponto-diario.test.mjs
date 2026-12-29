@@ -5,6 +5,8 @@ import { PGlite } from "@electric-sql/pglite";
 
 const migration = await readFile(new URL("../supabase/migrations/20261228155333_ponto_jornada_diaria_offline.sql", import.meta.url), "utf8");
 const storageMigration = await readFile(new URL("../supabase/migrations/20261228183923_ponto_storage_upload_authorization.sql", import.meta.url), "utf8");
+const testModeMigration = await readFile(new URL("../supabase/migrations/20261228214025_ponto_modo_teste_isolado.sql", import.meta.url), "utf8");
+const syncMigration = await readFile(new URL("../supabase/migrations/20261229175059_ponto_sync_retentativa_evidencias.sql", import.meta.url), "utf8");
 const usuario = "68c4c5c8-d378-4969-b4e5-551ef7e1124c";
 const empresa = "eedb1f91-0f95-4072-a80c-ff216f97e8de";
 
@@ -21,10 +23,12 @@ CREATE TYPE ponto.estado_evidencia AS ENUM ('coletada','indisponivel','negada','
 CREATE TYPE ponto.tipo_ocorrencia AS ENUM ('foto_indisponivel','localizacao_indisponivel','localizacao_imprecisa','local_nao_autorizado');
 CREATE TABLE auth.users (id uuid primary key, email text not null);
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
+CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT coalesce(nullif(current_setting('request.jwt.claims',true),'')::jsonb,'{}'::jsonb) $$;
 CREATE TABLE comercial_360.empresas (empresa_id uuid primary key);
 CREATE TABLE erp.portal_usuarios (email text, nome text, ativo integer);
 CREATE TABLE storage.objects (bucket_id text not null, name text not null, owner uuid);
 CREATE FUNCTION storage.foldername(text) RETURNS text[] LANGUAGE sql IMMUTABLE AS $$ SELECT string_to_array($1,'/') $$;
+CREATE FUNCTION storage.filename(text) RETURNS text LANGUAGE sql IMMUTABLE AS $$ SELECT split_part($1,'/',array_length(string_to_array($1,'/'),1)) $$;
 ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
 GRANT INSERT ON storage.objects TO authenticated;
 GRANT USAGE ON SCHEMA ponto TO authenticated;
@@ -89,6 +93,8 @@ test("migration preserves legacy marks and enforces daily states using Brasilia-
     `);
     await db.exec(migration);
     await db.exec(storageMigration);
+    await db.exec(testModeMigration);
+    await db.exec(syncMigration);
     await db.query(`SELECT set_config('request.jwt.claim.sub',$1,false)`, [usuario]);
 
     const preserved = await db.query(`
@@ -192,7 +198,49 @@ test("migration preserves legacy marks and enforces daily states using Brasilia-
       error => error.code === "42501",
     );
     await db.exec("RESET ROLE");
+
+    await db.query("SELECT set_config('request.jwt.claims',$1,false)", [JSON.stringify({ sub: usuario, email: "projetos@grupocapuzzo.com" })]);
+    const testSession = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa";
+    const otherTestSession = "bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb";
+    const testCommand = "cccccccc-3333-4333-8333-cccccccccccc";
+    const testEvent = new Date(Date.now() - 120_000).toISOString();
+    const testResult = await db.query(`
+      SELECT (ponto.registrar_marcacao_teste(
+        $1::uuid,$2::uuid,'entrada'::ponto.tipo_marcacao,$3::uuid,
+        'indisponivel'::ponto.estado_evidencia,NULL,NULL,NULL,
+        'indisponivel'::ponto.estado_evidencia,NULL,$4::timestamptz,false
+      )).*`, [empresa, testSession, testCommand, testEvent]);
+    const testRetry = await db.query(`
+      SELECT (ponto.registrar_marcacao_teste(
+        $1::uuid,$2::uuid,'entrada'::ponto.tipo_marcacao,$3::uuid,
+        'indisponivel'::ponto.estado_evidencia,NULL,NULL,NULL,
+        'indisponivel'::ponto.estado_evidencia,NULL,$4::timestamptz,false
+      )).*`, [empresa, testSession, testCommand, testEvent]);
+    assert.equal(testRetry.rows[0].marcacao_id, testResult.rows[0].marcacao_id, "test command retry stays idempotent");
+    assert.equal(new Date(testResult.rows[0].ocorrido_em).toISOString(), testEvent, "test mode retains the original event time after a delayed send");
+
+    const testPhotoName = `${usuario}/${empresa}/teste/${testSession}/${testCommand}.jpg`;
+    await db.query("INSERT INTO storage.objects(bucket_id,name,owner) VALUES ('ponto-evidencias',$1,$2::uuid)", [testPhotoName, usuario]);
+    await db.query(`
+      SELECT (ponto.registrar_marcacao_teste(
+        $1::uuid,$2::uuid,'entrada'::ponto.tipo_marcacao,$3::uuid,
+        'indisponivel'::ponto.estado_evidencia,NULL,NULL,NULL,
+        'indisponivel'::ponto.estado_evidencia,NULL,$4::timestamptz,false
+      )).*`, [empresa, otherTestSession, "dddddddd-4444-4444-8444-dddddddddddd", testEvent]);
+    const testDetail = (await db.query(`
+      SELECT ponto.detalhe_teste_equipe($1::uuid,$2::uuid,$3::date,$3::date,$4::uuid) AS data
+    `, [empresa, usuario, dayInBrazil(new Date(testEvent)), testSession])).rows[0].data;
+    const recoveredPhotoMark = testDetail.marcacoes.find(item => item.command_id === testCommand);
+    assert.equal(testDetail.marcacoes.length, 1, "test detail is limited to the selected isolated session");
+    assert.equal(recoveredPhotoMark.evidencia.foto, "coletada", "a later Storage upload is resolved from its command ID");
+    assert.equal(recoveredPhotoMark.evidencia.foto_caminho, `ponto-evidencias/${testPhotoName}`);
+
+    const realDetail = (await db.query(`
+      SELECT ponto.detalhe_equipe($1::uuid,$2::uuid,$3::date,$3::date) AS data
+    `, [empresa, usuario, dayInBrazil(new Date(times[0]))])).rows[0].data;
+    assert.ok(realDetail.marcacoes.every(item => typeof item.command_id === "string"), "real details expose the stable command association without changing original rows");
   } finally {
     await db.close();
   }
 });
+

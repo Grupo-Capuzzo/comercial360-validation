@@ -13,7 +13,10 @@ export type OfflineMark = {
   photoState: "coletada" | "indisponivel" | "negada" | "nao_aplicavel";
   photo: Blob | null;
   uploadedPath?: string;
-  status: "pendente" | "conflito";
+  /** Server acknowledgement is separate from photo upload acknowledgement. */
+  serverConfirmedAt?: string;
+  serverMarkId?: string;
+  status: "pendente" | "foto_pendente" | "conflito";
   error?: string;
 };
 
@@ -155,3 +158,4 @@ export const offlineQueue = {
   },
   day: eventDay,
 };
+

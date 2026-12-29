@@ -44,9 +44,19 @@ export async function GET(request: Request, { params }: { params: Promise<{ empr
     }
     return new Response(rows.join("\n"), { headers: { ...headers, "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="relatorio-equipe-ponto-${testMode ? "teste-" : ""}${inicio}-${fim}.csv"` } });
   }
-  const result = await (db as unknown as PontoClient).schema("ponto").rpc(testMode ? "detalhe_teste_equipe" : "detalhe_equipe", { p_empresa: empresa, p_usuario: testMode ? auth.user.id : target, p_inicio: day(query.get("inicio")), p_fim: day(query.get("fim")) });
+  const sessionId = query.get("sessao");
+  if (testMode && (!sessionId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(sessionId))) {
+    return Response.json({ code: "invalid_test_session" }, { status: 400, headers });
+  }
+  const result = await (db as unknown as PontoClient).schema("ponto").rpc(
+    testMode ? "detalhe_teste_equipe" : "detalhe_equipe",
+    testMode
+      ? { p_empresa: empresa, p_usuario: auth.user.id, p_inicio: day(query.get("inicio")), p_fim: day(query.get("fim")), p_sessao_id: sessionId }
+      : { p_empresa: empresa, p_usuario: target, p_inicio: day(query.get("inicio")), p_fim: day(query.get("fim")) },
+  );
   if (result.error) return Response.json({ code: result.error.code === "42501" ? "ponto_forbidden" : "report_unavailable" }, { status: result.error.code === "42501" ? 403 : 503, headers });
   const data = result.data as { marcacoes?: Array<{ tipo: string; registrado_em: string; ocorrido_em?: string; sincronizado_em?: string | null; offline?: boolean; protocolo: string; sessao_id?: string; evidencia?: { localizacao?: string; foto?: string }; ocorrencias?: string[] }> };
   const rows = ["modo;tipo;horario_do_evento;recebido_pelo_servidor;offline;protocolo;localizacao;foto;ocorrencias", ...(data.marcacoes ?? []).map(mark => [testMode ? "TESTE" : "REAL",mark.tipo,mark.ocorrido_em ?? mark.registrado_em,mark.sincronizado_em ?? mark.registrado_em,mark.offline ? "sim" : "não",mark.protocolo,mark.evidencia?.localizacao,mark.evidencia?.foto,(mark.ocorrencias ?? []).join(",")].map(csv).join(";"))].join("\n");
   return new Response(rows, { headers: { ...headers, "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="relatorio-ponto-${testMode ? "teste-" : ""}${day(query.get("inicio"))}.csv"` } });
 }
+
