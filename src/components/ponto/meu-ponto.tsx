@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { offlineQueue, type OfflineMark } from "@/lib/ponto/offline-queue";
 import { captureLocation, type LocationCapture } from "@/lib/ponto/location-capture.mjs";
+import { mergeHistoryMarks, photoForRegistration, photoStillPending, syncFailureMessage, syncStateLabel } from "@/lib/ponto/sync-state.mjs";
 
 type Kind = "entrada" | "pausa" | "retorno" | "saida";
 type Mode = "real" | "teste";
@@ -12,6 +13,7 @@ type EvidenceState = "coletada" | "indisponivel" | "negada" | "nao_aplicavel";
 type Evidence = { state: EvidenceState; latitude?: number; longitude?: number; accuracyMeters?: number };
 type Mark = {
   id: string;
+  command_id?: string;
   tipo: Kind;
   registrado_em: string;
   ocorrido_em?: string;
@@ -20,8 +22,10 @@ type Mark = {
   protocolo: string;
   pending?: boolean;
   conflict?: boolean;
+  photoPending?: boolean;
 };
 type Data = {
+  usuario_id?: string;
   data?: string;
   nome?: string;
   estado: string;
@@ -44,7 +48,7 @@ type Draft = {
   cameraText: string | null;
 };
 
-type HistoryData = { nome: string; marcacoes: Mark[] };
+type HistoryData = { nome: string; usuario_id: string; marcacoes: Mark[]; mode: Mode; testSessionId?: string | null; rangeStart?: string; rangeEnd?: string };
 
 const labels: Record<Kind, string> = {
   entrada: "Marcar entrada",
@@ -152,6 +156,7 @@ export function MeuPonto({
   const [sending, setSending] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [clockNow, setClockNow] = useState(() => new Date());
+  const [profileName, setProfileName] = useState("");
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyBusy, setHistoryBusy] = useState(false);
   const [historyData, setHistoryData] = useState<HistoryData | null>(null);
@@ -167,6 +172,12 @@ export function MeuPonto({
   const stream = useRef<MediaStream | null>(null);
   const locationAttempt = useRef<({ commandId: string } & LocationCapture) | null>(null);
   const flushing = useRef(false);
+  const loadSequence = useRef(0);
+  const historySequence = useRef(0);
+  const userIdRef = useRef<string | null>(null);
+  const historyDataRef = useRef<HistoryData | null>(null);
+  const historyRefreshRef = useRef<() => void>(() => undefined);
+  const lastSyncError = useRef<string | null>(null);
 
   const refreshPending = useCallback(async (userId: string) => {
     const local = await offlineQueue.list();
@@ -202,12 +213,13 @@ export function MeuPonto({
   }, []);
 
   const load = useCallback(async () => {
+    const requestId = ++loadSequence.current;
     if (mode === "teste" && !sessionId) return;
     const sb = getSupabaseBrowserClient();
-    let userId: string | null = null;
+    let userId = userIdRef.current;
     try {
       const { data: sessionData } = await sb.auth.getSession();
-      userId = sessionData.session?.user.id ?? null;
+      userId = sessionData.session?.user.id ?? userId;
     } catch { /* A sessão em cache pode continuar disponível durante uma falha de rede. */ }
 
     if (userId) {
@@ -220,6 +232,10 @@ export function MeuPonto({
       const response = await fetch(`/api/ponto/${empresa}${query}`, { cache: "no-store" });
       if (response.ok) {
         const next = await response.json() as Data;
+        if (requestId !== loadSequence.current) return;
+        userId = next.usuario_id ?? userId;
+        if (userId) userIdRef.current = userId;
+        if (next.nome) setProfileName(next.nome);
         setData(next);
         onGestao?.(next.gestao === true || (mode === "teste" && next.equipe_teste_autorizada === true));
         if (userId) {
@@ -228,24 +244,26 @@ export function MeuPonto({
         return;
       }
       if (response.status === 401) {
-        setNotice("Sua sessão precisa ser renovada quando a conexão retornar.");
+        if (requestId === loadSequence.current) setNotice("Sua sessão do Portal precisa ser renovada para consultar o ponto.");
       } else {
-        setNotice("Não foi possível consultar o ponto no servidor agora.");
+        if (requestId === loadSequence.current) setNotice("Não foi possível consultar o ponto no servidor agora.");
       }
     } catch {
-      if (!userId) setNotice("Entre no Portal enquanto houver conexão para habilitar o registro offline.");
+      if (requestId === loadSequence.current && !userId) setNotice("Entre no Portal enquanto houver conexão para habilitar o registro offline.");
     }
 
     if (userId) {
       try {
         const cached = await offlineQueue.loadSnapshot<Data>(userId, empresa, mode, sessionId ?? undefined);
+        if (requestId !== loadSequence.current) return;
         if (cached) {
           setData(cached);
+          if (cached.nome) setProfileName(cached.nome);
           onGestao?.(cached.gestao === true || (mode === "teste" && cached.equipe_teste_autorizada === true));
           return;
         }
       } catch { /* Sem cache, mantemos a mensagem de erro da consulta. */ }
-      if (!navigator.onLine) setNotice("Sem conexão e sem uma consulta anterior salva neste dispositivo.");
+      if (requestId === loadSequence.current && !navigator.onLine) setNotice("Sem resposta do servidor e sem uma consulta anterior salva neste dispositivo.");
     }
   }, [empresa, mode, onGestao, refreshPending, sessionId]);
 
@@ -338,6 +356,101 @@ export function MeuPonto({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft?.commandId]);
 
+  const loadHistory = useCallback(async () => {
+    const requestId = ++historySequence.current;
+    const requestedMode = mode;
+    const requestedSession = sessionId;
+    setHistoryBusy(true);
+    setHistoryError(null);
+    let userId = userIdRef.current;
+    try {
+      if (requestedMode === "teste" && !requestedSession) throw new Error("test_session_required");
+      if (!userId) {
+        const identity = await fetch(`/api/ponto/${empresa}?identidade=1`, { cache: "no-store" });
+        if (!identity.ok) throw new Error(identity.status === 401 ? "session_required" : "identity_unavailable");
+        const body = await identity.json() as { usuario_id?: string };
+        userId = body.usuario_id ?? null;
+        if (userId) userIdRef.current = userId;
+      }
+      if (!userId) throw new Error("session_required");
+
+      const query = new URLSearchParams({ colaborador: userId, inicio: historyStart, fim: historyEnd });
+      if (requestedMode === "teste") {
+        query.set("modo", "teste");
+        query.set("sessao", requestedSession ?? "");
+      }
+      const response = await fetch(`/api/ponto/${empresa}/equipe?${query.toString()}`, { cache: "no-store" });
+      if (!response.ok) throw new Error(response.status === 401 ? "session_required" : response.status === 403 ? "ponto_forbidden" : "history_unavailable");
+      const received = await response.json() as HistoryData;
+      const local = await offlineQueue.list().catch(() => []);
+      const pendingForScope = local.filter(mark =>
+        mark.userId === received.usuario_id && mark.companyId === empresa
+        && (mark.mode ?? "real") === requestedMode
+        && (requestedMode !== "teste" || mark.testSessionId === requestedSession)
+        && offlineQueue.day(mark.occurredAt) >= historyStart
+        && offlineQueue.day(mark.occurredAt) <= historyEnd,
+      );
+      if (requestId !== historySequence.current) return;
+      const nextHistory: HistoryData = {
+        ...received,
+        mode: requestedMode,
+        testSessionId: requestedMode === "teste" ? requestedSession : null,
+        rangeStart: historyStart,
+        rangeEnd: historyEnd,
+        marcacoes: mergeHistoryMarks(received.marcacoes ?? [], pendingForScope) as Mark[],
+      };
+      historyDataRef.current = nextHistory;
+      setHistoryData(nextHistory);
+    } catch (error) {
+      if (requestId !== historySequence.current) return;
+      const code = error instanceof Error ? error.message : "history_unavailable";
+      const local = await offlineQueue.list().catch(() => []);
+      const pendingForScope = local.filter(mark =>
+        (!userId || mark.userId === userId) && mark.companyId === empresa
+        && (mark.mode ?? "real") === requestedMode
+        && (requestedMode !== "teste" || mark.testSessionId === requestedSession)
+        && offlineQueue.day(mark.occurredAt) >= historyStart
+        && offlineQueue.day(mark.occurredAt) <= historyEnd,
+      );
+      if (requestId === historySequence.current) {
+        const previous = historyDataRef.current;
+        const sameScope = previous?.mode === requestedMode && (requestedMode !== "teste" || previous.testSessionId === requestedSession);
+        if (sameScope && previous?.rangeStart === historyStart && previous.rangeEnd === historyEnd) {
+          const nextHistory = { ...previous, marcacoes: mergeHistoryMarks(previous.marcacoes, pendingForScope) as Mark[] };
+          historyDataRef.current = nextHistory;
+          setHistoryData(nextHistory);
+        } else if (pendingForScope.length) {
+          const nextHistory: HistoryData = {
+            nome: profileName || "Colaborador",
+            usuario_id: userId ?? "",
+            mode: requestedMode,
+            testSessionId: requestedMode === "teste" ? requestedSession : null,
+            rangeStart: historyStart,
+            rangeEnd: historyEnd,
+            marcacoes: mergeHistoryMarks([], pendingForScope) as Mark[],
+          };
+          historyDataRef.current = nextHistory;
+          setHistoryData(nextHistory);
+        }
+      }
+      if (requestId === historySequence.current) {
+        setHistoryError(code === "session_required"
+          ? "Sua sessão do Portal precisa ser renovada para consultar o histórico."
+          : "Não foi possível consultar os registros do servidor. As marcações locais continuam preservadas.");
+      }
+    } finally {
+      if (requestId === historySequence.current) setHistoryBusy(false);
+    }
+  }, [empresa, historyEnd, historyStart, mode, profileName, sessionId]);
+
+  useEffect(() => {
+    historyRefreshRef.current = () => { if (historyOpen) void loadHistory(); };
+  }, [historyOpen, loadHistory]);
+
+  useEffect(() => {
+    if (historyOpen) void loadHistory();
+  }, [historyOpen, loadHistory]);
+
   async function capturePhoto(): Promise<Blob | null> {
     const element = video.current;
     if (!element || !element.videoWidth || !element.videoHeight || !draft?.cameraReady) return null;
@@ -369,125 +482,166 @@ export function MeuPonto({
     if (uploaded.error) {
       const status = (uploaded.error as { statusCode?: string | number }).statusCode;
       const alreadyExists = String(status) === "409" || /already exists|resource exists/i.test(uploaded.error.message);
+      if (String(status) === "401" || String(status) === "403") throw new Error("photo_upload_forbidden");
       if (!alreadyExists) throw new Error("photo_upload_failed");
-      const folder = mark.mode === "teste"
-        ? `${mark.userId}/${mark.companyId}/teste/${mark.testSessionId}`
-        : `${mark.userId}/${mark.companyId}`;
-      const listed = await bucket.list(folder, { search: `${mark.commandId}.jpg`, limit: 10 });
-      if (listed.error || !listed.data?.some(file => file.name === `${mark.commandId}.jpg`)) {
-        throw new Error("photo_upload_failed");
-      }
     }
 
+    // A 409 may mean the previous upload committed but its response was lost.
+    // Confirm that the private object can be read before releasing the local Blob.
+    const confirmed = await bucket.createSignedUrl(path, 60);
+    if (confirmed.error || !confirmed.data?.signedUrl) throw new Error("photo_upload_failed");
+
     mark.uploadedPath = path;
+    mark.error = undefined;
+    mark.status = "pendente";
     await offlineQueue.update(mark);
     return path;
   }, []);
 
   const sendMark = useCallback(async (mark: OfflineMark) => {
-    let photoPath: string | undefined;
-    if (mark.photo && mark.photoState === "coletada") photoPath = await uploadPhoto(mark);
     const isTest = mark.mode === "teste";
     if (isTest && !mark.testSessionId) throw new Error("test_session_required");
 
-    let response: Response;
-    try {
-      response = await fetch(`/api/ponto/${empresa}${isTest ? "?modo=teste" : ""}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "Idempotency-Key": mark.commandId },
-        body: JSON.stringify({
-          companyId: empresa,
-          commandId: mark.commandId,
-          ...(isTest ? { testSessionId: mark.testSessionId } : {}),
-          kind: mark.kind,
-          occurredAt: mark.occurredAt,
-          offline: mark.offline,
-          location: mark.location,
-          photo: {
-            state: mark.photoState,
-            ...(photoPath ? { storagePath: `ponto-evidencias/${photoPath}` } : {}),
-          },
-        }),
-      });
-    } catch {
-      throw new Error("network_pending");
+    if (!mark.serverConfirmedAt) {
+      const photo = photoForRegistration(mark);
+      let response: Response;
+      try {
+        response = await fetch(`/api/ponto/${empresa}${isTest ? "?modo=teste" : ""}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "Idempotency-Key": mark.commandId },
+          body: JSON.stringify({
+            companyId: empresa,
+            commandId: mark.commandId,
+            ...(isTest ? { testSessionId: mark.testSessionId } : {}),
+            kind: mark.kind,
+            occurredAt: mark.occurredAt,
+            offline: mark.offline,
+            location: mark.location,
+            photo,
+          }),
+        });
+      } catch {
+        throw new Error("network_error");
+      }
+
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({})) as { code?: string };
+        if (response.status === 409 && isConflictCode(body.code ?? "mark_failed")) throw new Error(body.code);
+        if (response.status === 401) throw new Error("session_required");
+        if (response.status === 403) throw new Error("ponto_forbidden");
+        if (response.status >= 500) throw new Error("server_error");
+        throw new Error("invalid_mark");
+      }
+
+      const result = await response.json().catch(() => ({})) as { marcacao_id?: string; sincronizado_em?: string; registrado_em?: string };
+      mark.serverMarkId = result.marcacao_id;
+      mark.serverConfirmedAt = result.sincronizado_em ?? result.registrado_em ?? new Date().toISOString();
+      mark.status = photoStillPending(mark) ? "foto_pendente" : "pendente";
+      mark.error = undefined;
+      await offlineQueue.update(mark);
     }
 
-    if (!response.ok) {
-      const body = await response.json().catch(() => ({})) as { code?: string };
-      if (response.status === 409 && isConflictCode(body.code ?? "mark_failed")) throw new Error(body.code);
-      if (response.status === 401 || response.status === 403) throw new Error("session_pending");
-      throw new Error("network_pending");
+    if (photoStillPending(mark)) {
+      await uploadPhoto(mark);
     }
-    await response.json().catch(() => null);
     await offlineQueue.remove(mark.commandId);
   }, [empresa, uploadPhoto]);
 
   const flush = useCallback(async () => {
-    if (!navigator.onLine || flushing.current) return 0;
+    if (flushing.current) return 0;
     flushing.current = true;
+    lastSyncError.current = null;
     setSyncing(true);
-    const sb = getSupabaseBrowserClient();
-    let userId: string | null = null;
     try {
-      const { data: authData } = await sb.auth.getUser();
-      userId = authData.user?.id ?? null;
-    } catch { userId = null; }
-    if (!userId) { flushing.current = false; setSyncing(false); return 0; }
+      let beforeIdentity: OfflineMark[];
+      try { beforeIdentity = await offlineQueue.list(); }
+      catch {
+        lastSyncError.current = "O armazenamento local não está disponível neste navegador. Nenhum registro foi removido.";
+        setNotice(lastSyncError.current);
+        return 0;
+      }
+      if (!beforeIdentity.some(mark => mark.companyId === empresa && mark.status !== "conflito")) return 0;
+      const identity = await fetch(`/api/ponto/${empresa}?identidade=1`, { cache: "no-store" });
+      if (identity.status === 401) {
+        lastSyncError.current = "Sua sessão do Portal precisa ser renovada para enviar as marcações.";
+        setNotice(lastSyncError.current);
+        return 0;
+      }
+      if (!identity.ok) {
+        lastSyncError.current = "Não foi possível confirmar a sessão no servidor. As marcações continuam preservadas.";
+        setNotice(lastSyncError.current);
+        return 0;
+      }
+      const identityData = await identity.json() as { usuario_id?: string };
+      const userId = identityData.usuario_id;
+      if (!userId) {
+        lastSyncError.current = "Não foi possível confirmar a sessão no servidor. As marcações continuam preservadas.";
+        setNotice(lastSyncError.current);
+        return 0;
+      }
+      userIdRef.current = userId;
 
-    const work = async () => {
-      let done = 0;
-      const local = await offlineQueue.list();
-      const queue = local
-        .filter(mark => mark.userId === userId && mark.companyId === empresa && mark.status === "pendente")
-        .sort((a, b) => Date.parse(a.occurredAt) - Date.parse(b.occurredAt));
-      for (const mark of queue) {
-        if (!navigator.onLine) break;
-        try {
-          await sendMark(mark);
-          done += 1;
-        } catch (error) {
-          const code = error instanceof Error ? error.message : "network_pending";
-          if (isConflictCode(code)) {
-            mark.status = "conflito";
-            mark.error = "Conflito com marcação diária ou sequência. O registro foi preservado para análise.";
-          } else {
-            mark.status = "pendente";
-            mark.error = code === "photo_upload_failed"
-              ? "Foto capturada aguardando envio ao servidor."
-              : code === "session_pending"
-                ? "A sessão precisa ser renovada para sincronizar esta marcação."
-                : "Aguardando conexão com o servidor.";
-            if (code !== "session_pending") mark.offline = true;
+      const work = async () => {
+        let done = 0;
+        const scopeKey = (mark: OfflineMark) => (mark.mode ?? "real") === "teste"
+          ? `teste:${mark.testSessionId ?? ""}`
+          : "real";
+        const isActiveScope = (mark: OfflineMark) => (mark.mode ?? "real") === mode
+          && (mode !== "teste" || mark.testSessionId === sessionId);
+        const local = await offlineQueue.list();
+        const queue = local
+          .filter(mark => mark.userId === userId && mark.companyId === empresa && mark.status !== "conflito")
+          .sort((a, b) => Number(isActiveScope(b)) - Number(isActiveScope(a)) || Date.parse(a.occurredAt) - Date.parse(b.occurredAt));
+        const blockedScopes = new Set<string>();
+        for (const mark of queue) {
+          const scope = scopeKey(mark);
+          if (blockedScopes.has(scope)) continue;
+          try {
+            await sendMark(mark);
+            done += 1;
+          } catch (error) {
+            const code = error instanceof Error ? error.message : "server_error";
+            if (isConflictCode(code)) mark.status = "conflito";
+            else if (mark.serverConfirmedAt && photoStillPending(mark)) mark.status = "foto_pendente";
+            else mark.status = "pendente";
+            mark.error = syncFailureMessage(code, mark);
+            if (isActiveScope(mark)) {
+              lastSyncError.current = mark.error;
+              setNotice(mark.error);
+            }
+            await offlineQueue.update(mark);
+            // A photo retry is independent; keep processing later time marks.
+            if (mark.status !== "foto_pendente") blockedScopes.add(scope);
           }
-          await offlineQueue.update(mark);
-          if (code === "photo_upload_failed") setNotice("A foto não foi enviada. O registro e a foto continuam salvos neste dispositivo; haverá nova tentativa automaticamente.");
-          else if (code === "session_pending") setNotice("Sua sessão precisa ser renovada para sincronizar. O registro continua salvo neste dispositivo.");
-          else if (isConflictCode(code)) setNotice("Pendência de sincronização: o registro foi preservado e precisa ser revisto.");
-          else setNotice("O servidor não respondeu. O registro continua salvo neste dispositivo; haverá nova tentativa automaticamente.");
-          break;
         }
-      }
-      await refreshPending(userId as string);
-      if (done > 0) {
-        await load();
-        setNotice("Sincronização concluída.");
-      }
-      return done;
-    };
+        await refreshPending(userId);
+        if (done > 0) {
+          await load();
+          historyRefreshRef.current();
+          const remaining = (await offlineQueue.list()).filter(mark => mark.userId === userId && mark.companyId === empresa);
+          const currentRemaining = remaining.filter(mark => isActiveScope(mark));
+          const otherTestRemaining = remaining.some(mark => mark.mode === "teste" && !isActiveScope(mark));
+          if (!currentRemaining.length && mode === "real" && otherTestRemaining) setNotice("As marcações reais foram sincronizadas. As pendências de teste continuam separadas.");
+          else if (!currentRemaining.length && mode === "teste" && otherTestRemaining) setNotice("Esta sessão de teste foi sincronizada. Há pendências preservadas em outras sessões.");
+          else if (!currentRemaining.length) setNotice("Sincronização concluída.");
+          else if (currentRemaining.every(mark => mark.status === "conflito")) setNotice("Há marcações em conflito preservadas para revisão.");
+          else if (currentRemaining.some(photoStillPending)) setNotice("As marcações chegaram ao servidor. Há foto(s) aguardando envio.");
+        }
+        return done;
+      };
 
-    try {
       const lockManager = navigator.locks;
       if (lockManager) return await lockManager.request(`ponto-sync:${userId}:${empresa}`, work);
       return await work();
     } catch {
-      setNotice("Pendência de sincronização. Os dados continuam salvos neste dispositivo.");
+      lastSyncError.current = "Sem resposta do servidor. As marcações continuam preservadas neste dispositivo e haverá nova tentativa.";
+      setNotice(lastSyncError.current);
       return 0;
     } finally {
       flushing.current = false;
       setSyncing(false);
     }
-  }, [empresa, load, refreshPending, sendMark]);
+  }, [empresa, load, mode, refreshPending, sendMark, sessionId]);
 
   useEffect(() => {
     void flush();
@@ -552,19 +706,26 @@ export function MeuPonto({
         return;
       }
       setNotice("Ponto salvo no dispositivo. Sincronizando com o servidor…");
-      const count = await flush();
+      lastSyncError.current = null;
+      await flush();
       const local = await offlineQueue.list();
-      const remains = local.some(item => item.commandId === mark.commandId);
-      if (!remains) setNotice(count > 0 ? "Ponto registrado com sucesso." : "Ponto registrado com sucesso.");
-      else if (local.find(item => item.commandId === mark.commandId)?.status === "conflito") {
-        setNotice("Pendência de sincronização: o registro foi preservado e precisa ser revisto.");
+      const remaining = local.find(item => item.commandId === mark.commandId);
+      if (!remaining) setNotice("Ponto registrado com sucesso.");
+      else if (remaining.status === "conflito") {
+        setNotice("Há um conflito com a sequência de marcações. O registro local foi preservado para revisão.");
+      } else if (remaining.serverConfirmedAt && photoStillPending(remaining)) {
+        setNotice("A marcação chegou ao servidor; a foto continua salva neste dispositivo e tentará enviar novamente.");
+      } else if (remaining.error || lastSyncError.current) {
+        setNotice(remaining.error ?? lastSyncError.current ?? "Não foi possível confirmar a marcação no servidor.");
       } else {
-        setNotice("Ponto salvo no dispositivo. Aguardando conexão.");
+        setNotice(navigator.onLine
+          ? "A marcação continua salva neste dispositivo. O servidor ainda não confirmou o registro."
+          : "Ponto salvo no dispositivo. Aguardando conexão.");
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : "offline_save_failed";
       if (message === "daily_mark_pending") setNotice("Já existe uma marcação deste tipo aguardando sincronização neste dispositivo.");
-      else if (message === "session_required") setNotice("A sessão do Portal não está disponível. Conecte-se e entre novamente antes de marcar.");
+      else if (message === "session_required") setNotice("A sessão do Portal não está disponível. Entre novamente antes de marcar.");
       else if (message === "test_session_required") setNotice("A sessão de teste ainda não está pronta. Tente novamente em instantes.");
       else setNotice("Não foi possível salvar a marcação neste dispositivo. Verifique o armazenamento e tente novamente.");
     } finally {
@@ -578,22 +739,27 @@ export function MeuPonto({
   const modePending = pending.filter(inCurrentMode);
   const pendingToday = useMemo(() => modePending.filter(mark => offlineQueue.day(mark.occurredAt) === today), [modePending, today]);
   const otherTestPending = pending.filter(mark => mark.companyId === empresa && mark.mode === "teste" && mark.testSessionId !== sessionId);
-  const retryablePending = pending.some(mark => mark.status === "pendente");
+  const retryablePending = modePending.some(mark => mark.status !== "conflito");
+  const retryableOtherTests = otherTestPending.some(mark => mark.status !== "conflito");
   const conflictedPending = modePending.filter(mark => mark.status === "conflito").length;
   const localConflictToday = pendingToday.some(mark => mark.status === "conflito");
   const marksToday = useMemo(() => {
     const serverMarks = (data?.marcacoes ?? []).map(mark => ({ ...mark, ocorrido_em: mark.ocorrido_em ?? mark.registrado_em }));
-    const localMarks: Mark[] = pendingToday.map(mark => ({
+    const serverIds = new Set(serverMarks.map(mark => mark.id));
+    const localMarks: Mark[] = pendingToday.filter(mark => mark.serverMarkId
+      ? !serverIds.has(mark.serverMarkId)
+      : !serverMarks.some(server => server.tipo === mark.kind && offlineQueue.day(server.ocorrido_em ?? server.registrado_em) === today)).map(mark => ({
       id: mark.commandId,
       tipo: mark.kind,
       registrado_em: mark.occurredAt,
       ocorrido_em: mark.occurredAt,
       protocolo: mark.commandId,
-      pending: true,
+      pending: !mark.serverConfirmedAt,
       conflict: mark.status === "conflito",
+      photoPending: photoStillPending(mark),
     }));
     return [...serverMarks, ...localMarks].sort((a, b) => sortTime(a) - sortTime(b));
-  }, [data?.marcacoes, pendingToday]);
+  }, [data?.marcacoes, pendingToday, today]);
   const lastToday = marksToday.at(-1)?.tipo;
   const currentState = stateFor(lastToday);
   const available = localConflictToday || (mode === "teste" && !sessionId) ? [] : optionsAfter(lastToday);
@@ -606,15 +772,14 @@ export function MeuPonto({
     em_intervalo: "Em intervalo",
     jornada_encerrada: "Jornada encerrada",
   };
-  const syncLabel = syncing ? "Enviando marcações" : modePending.some(mark => Boolean(mark.error)) ? "Não foi possível enviar" : modePending.length ? "Aguardando envio" : "Marcações sincronizadas";
+  const syncLabel = syncStateLabel(syncing, modePending);
 
   async function beginTestMode() {
     if (!data?.modo_teste_autorizado) return;
     onModeChange("teste");
     if (sessionId) return;
     try {
-      const { data: authData } = await getSupabaseBrowserClient().auth.getSession();
-      const userId = authData.session?.user.id;
+      const userId = userIdRef.current ?? data?.usuario_id;
       if (!userId) throw new Error("session_required");
       const id = await offlineQueue.getTestSession(userId, empresa);
       setSessionId(id);
@@ -627,8 +792,7 @@ export function MeuPonto({
   async function restartTest() {
     if (mode !== "teste") return;
     try {
-      const { data: authData } = await getSupabaseBrowserClient().auth.getSession();
-      const userId = authData.session?.user.id;
+      const userId = userIdRef.current ?? data?.usuario_id;
       if (!userId) throw new Error("session_required");
       const id = await offlineQueue.newTestSession(userId, empresa);
       setSessionId(id);
@@ -640,36 +804,21 @@ export function MeuPonto({
     }
   }
 
-  async function loadHistory() {
-    setHistoryBusy(true);
-    setHistoryError(null);
-    try {
-      const { data: authData } = await getSupabaseBrowserClient().auth.getUser();
-      const userId = authData.user?.id;
-      if (!userId) throw new Error("session_required");
-      const query = new URLSearchParams({ colaborador: userId, inicio: historyStart, fim: historyEnd });
-      if (mode === "teste") query.set("modo", "teste");
-      const response = await fetch(`/api/ponto/${empresa}/equipe?${query.toString()}`, { cache: "no-store" });
-      if (!response.ok) throw new Error("history_unavailable");
-      setHistoryData(await response.json() as HistoryData);
-    } catch {
-      setHistoryError("Não foi possível consultar o histórico neste momento.");
-    } finally {
-      setHistoryBusy(false);
-    }
-  }
-
   const historyGroups = useMemo(() => {
     const groups = new Map<string, Mark[]>();
-    for (const mark of historyData?.marcacoes ?? []) {
+    const sameScope = historyData?.mode === mode && (mode !== "teste" || historyData.testSessionId === sessionId);
+    for (const mark of (sameScope ? historyData?.marcacoes ?? [] : [])) {
       const day = offlineQueue.day(mark.ocorrido_em ?? mark.registrado_em);
       groups.set(day, [...(groups.get(day) ?? []), mark]);
     }
     return [...groups.entries()].sort(([a], [b]) => b.localeCompare(a));
-  }, [historyData]);
+  }, [historyData, mode, sessionId]);
 
   const reportQuery = new URLSearchParams({ inicio: historyStart, fim: historyEnd });
-  if (mode === "teste") reportQuery.set("modo", "teste");
+  if (mode === "teste") {
+    reportQuery.set("modo", "teste");
+    reportQuery.set("sessao", sessionId ?? "");
+  }
   const reportHref = `/api/ponto/${encodeURIComponent(empresa)}/relatorio?${reportQuery.toString()}`;
   const timelineLabels: Record<Kind, string> = { entrada: "Entrada", pausa: "Início do intervalo", retorno: "Retorno", saida: "Saída" };
   const marksByKind = new Map(marksToday.map(mark => [mark.tipo, mark]));
@@ -682,13 +831,13 @@ export function MeuPonto({
           <div className="min-w-0">
             <p className="text-xs font-bold tracking-[.16em] text-[var(--gold-dark)]">ETHER NEXUS · PILOTO</p>
             <h1 className="text-2xl font-bold text-[var(--navy)] sm:text-3xl">Meu ponto</h1>
-            <p className="mt-1 text-sm text-slate-600">Olá, {data?.nome ?? "colaborador"}. {formatDate(clockNow)}</p>
+            <p className="mt-1 text-sm text-slate-600">Olá, {profileName || data?.nome || "colaborador"}. {formatDate(clockNow)}</p>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {mode === "teste" && <button type="button" onClick={() => void restartTest()} className="rounded-lg border border-[var(--gold-dark)] px-3 py-2 text-sm font-semibold text-[var(--navy)] hover:bg-white">Reiniciar teste</button>}
           {mode === "real" && data?.modo_teste_autorizado === true && <button type="button" onClick={() => void beginTestMode()} className="rounded-lg border border-[var(--gold-dark)] px-3 py-2 text-sm font-semibold text-[var(--navy)] hover:bg-white">Modo de teste</button>}
-          <button type="button" onClick={() => { setHistoryOpen(true); void loadHistory(); }} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-[var(--navy)] hover:border-[var(--gold-dark)]">Histórico</button>
+          <button type="button" onClick={() => setHistoryOpen(true)} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-[var(--navy)] hover:border-[var(--gold-dark)]">Histórico</button>
           <a href={reportHref} className="rounded-lg bg-[var(--gold-dark)] px-3 py-2 text-sm font-semibold text-white hover:brightness-95">Baixar relatório</a>
         </div>
       </header>
@@ -715,10 +864,10 @@ export function MeuPonto({
               <span className="font-semibold">{syncLabel}</span>
               {modePending.length > 0 && <span className="text-slate-500">· {modePending.length} pendente(s)</span>}
             </div>
-            {retryablePending && <button type="button" onClick={() => void flush()} className="rounded-lg border border-[var(--gold-dark)] px-3 py-2 text-xs font-semibold text-[var(--navy)] hover:bg-sky-50">Tentar enviar novamente</button>}
+            {(retryablePending || retryableOtherTests) && <button type="button" onClick={() => void flush()} className="rounded-lg border border-[var(--gold-dark)] px-3 py-2 text-xs font-semibold text-[var(--navy)] hover:bg-sky-50">{retryablePending ? "Tentar enviar novamente" : mode === "teste" ? "Enviar sessões anteriores" : "Enviar pendências de teste"}</button>}
           </div>
           {conflictedPending > 0 && <p className="mt-2 text-xs text-rose-700">{conflictedPending} marcação(ões) em conflito foram preservadas. Confira o histórico antes de tentar novamente.</p>}
-          {mode === "real" && otherTestPending.length > 0 && <p className="mt-2 text-xs text-slate-500">Há {otherTestPending.length} marcação(ões) de teste aguardando envio. A fila de teste continua separada da jornada real.</p>}
+          {otherTestPending.length > 0 && <p className="mt-2 text-xs text-slate-500">Há {otherTestPending.length} marcação(ões) de teste de outra sessão aguardando envio. Elas continuam separadas desta jornada.</p>}
         </article>
 
         <div className="grid grid-cols-2 gap-3">
@@ -747,6 +896,7 @@ export function MeuPonto({
               <p className="text-xs font-semibold text-slate-500">{timelineLabels[kind]}</p>
               <p className="mt-1 text-lg font-bold tabular-nums text-[var(--navy)]">{formatMarkTime(mark)}</p>
               {mark?.pending && <p className="mt-1 text-[11px] text-[var(--gold-dark)]">Aguardando envio</p>}
+              {mark?.photoPending && !mark.pending && <p className="mt-1 text-[11px] text-[var(--gold-dark)]">Foto aguardando envio</p>}
               {mark && !mark.pending && <p className="mt-1 text-[11px] text-emerald-700">Recebida pelo servidor</p>}
             </div>;
           })}
@@ -801,16 +951,19 @@ export function MeuPonto({
             <button type="button" onClick={() => void loadHistory()} disabled={historyBusy} className="rounded-lg bg-[var(--navy)] px-4 py-2.5 text-sm font-semibold text-white">{historyBusy ? "Consultando…" : "Consultar"}</button>
           </div>
           {historyError && <p role="alert" className="mt-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{historyError}</p>}
-          {!historyError && historyData && historyGroups.map(([day, marks]) => <section key={day} className="mt-5 rounded-xl border border-slate-200 p-4">
+          {historyData && historyData.mode === mode && (mode !== "teste" || historyData.testSessionId === sessionId)
+            && (historyData.rangeStart !== historyStart || historyData.rangeEnd !== historyEnd)
+            && <p className="mt-4 text-xs text-slate-500">Última consulta exibida: {historyData.rangeStart} a {historyData.rangeEnd}.</p>}
+          {historyData && historyData.mode === mode && (mode !== "teste" || historyData.testSessionId === sessionId) && historyGroups.map(([day, marks]) => <section key={day} className="mt-5 rounded-xl border border-slate-200 p-4">
             <h3 className="font-semibold text-[var(--navy)]">{new Date(`${day}T12:00:00-03:00`).toLocaleDateString("pt-BR", { dateStyle: "long" })}</h3>
             <ol className="mt-2 divide-y divide-slate-100">
               {[...marks].sort((a, b) => sortTime(a) - sortTime(b)).map(mark => <li key={mark.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
-                <div><strong className="text-slate-800">{timelineLabels[mark.tipo]}</strong><p className="mt-0.5 text-xs text-slate-500">{formatMarkTime(mark)} · {mark.offline ? "Recebida após sincronização" : "Recebida pelo servidor"}</p></div>
+                <div><strong className="text-slate-800">{timelineLabels[mark.tipo]}</strong><p className="mt-0.5 text-xs text-slate-500">{formatMarkTime(mark)} · {mark.pending ? "Aguardando envio" : mark.offline ? "Recebida após sincronização" : "Recebida pelo servidor"}{mark.photoPending ? " · foto aguardando envio" : ""}</p></div>
                 <button type="button" onClick={() => setReceipt(mark)} className="rounded-lg border border-[var(--gold-dark)] px-3 py-2 text-xs font-semibold text-[var(--navy)]">Comprovante</button>
               </li>)}
             </ol>
           </section>)}
-          {!historyBusy && !historyError && historyData && historyGroups.length === 0 && <p className="mt-5 rounded-xl bg-[var(--off-white)] p-4 text-sm text-slate-600">Nenhuma marcação neste período.</p>}
+          {!historyBusy && !historyError && historyData?.mode === mode && (mode !== "teste" || historyData.testSessionId === sessionId) && historyGroups.length === 0 && <p className="mt-5 rounded-xl bg-[var(--off-white)] p-4 text-sm text-slate-600">Nenhuma marcação neste período.</p>}
           {!historyData && !historyBusy && !historyError && <p className="mt-5 text-sm text-slate-500">Selecione o período e consulte o histórico.</p>}
           <a href={reportHref} className="mt-5 inline-flex rounded-lg border border-[var(--gold-dark)] px-4 py-2.5 text-sm font-semibold text-[var(--navy)]">Baixar relatório CSV</a>
         </section>
@@ -825,3 +978,4 @@ export function MeuPonto({
     </section>
   );
 }
+

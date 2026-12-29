@@ -24,16 +24,19 @@ export async function GET(_request: Request, { params }: { params: Promise<{ emp
     const db = await createSupabaseServerClient();
     const { data: auth } = await db.auth.getUser();
     if (!auth.user) return Response.json({ code: "session_required" }, { status: 401, headers });
+    if (query.get("identidade") === "1") {
+      return Response.json({ usuario_id: auth.user.id }, { headers });
+    }
     const client = (db as unknown as PontoClient).schema("ponto");
     const rpc = testMode ? "meu_ponto_teste" : "meu_ponto";
     const args = testMode ? { p_empresa: empresa, p_sessao_id: testSessionId } : { p_empresa: empresa };
     const result = await client.rpc(rpc, args);
     if (result.error) return Response.json({ code: result.error.code === "42501" ? "ponto_forbidden" : "ponto_unavailable" }, { status: result.error.code === "42501" ? 403 : 503, headers });
-    if (testMode) return Response.json(result.data, { headers });
+    if (testMode) return Response.json({ ...(result.data as Record<string, unknown>), usuario_id: auth.user.id }, { headers });
 
     const identity = await client.rpc("identidade_ponto", { p_empresa: empresa });
     if (identity.error) return Response.json({ code: identity.error.code === "42501" ? "ponto_forbidden" : "ponto_unavailable" }, { status: identity.error.code === "42501" ? 403 : 503, headers });
-    return Response.json({ ...(result.data as Record<string, unknown>), ...(identity.data as Record<string, unknown>) }, { headers });
+    return Response.json({ ...(result.data as Record<string, unknown>), ...(identity.data as Record<string, unknown>), usuario_id: auth.user.id }, { headers });
   } catch (error) { return fail(error); }
 }
 
@@ -75,3 +78,4 @@ export async function POST(request: Request, { params }: { params: Promise<{ emp
     return Response.json(result.data, { headers });
   } catch (error) { return fail(error); }
 }
+

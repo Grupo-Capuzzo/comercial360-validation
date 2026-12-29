@@ -1,7 +1,7 @@
 /* eslint-disable @next/next/no-img-element */
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { offlineQueue, type OfflineMark } from "@/lib/ponto/offline-queue";
 import { classifyLocation } from "@/lib/ponto/location-quality.mjs";
@@ -23,6 +23,7 @@ type Summary = { total_colaboradores: number; em_jornada: number; em_intervalo: 
 type Panel = { data: string; resumo: Summary; colaboradores: Person[] };
 type DetailMark = {
   id: string;
+  command_id?: string;
   tipo: Kind;
   registrado_em: string;
   ocorrido_em?: string;
@@ -39,8 +40,9 @@ type DetailMark = {
     foto_caminho?: string;
   };
   ocorrencias?: string[];
+  foto_pendente?: boolean;
 };
-type Detail = { nome: string; marcacoes: DetailMark[] };
+type Detail = { nome: string; usuario_id?: string; marcacoes: DetailMark[] };
 
 const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
 const duration = (minutes: number) => `${Math.floor(minutes / 60)}h${String(minutes % 60).padStart(2, "0")}`;
@@ -98,6 +100,7 @@ function locationData(mark: DetailMark) {
 
 function photoText(state?: string) {
   if (state === "coletada") return "Foto registrada";
+  if (state === "aguardando_envio") return "Foto aguardando sincronização";
   if (state === "negada") return "Foto indisponível — permissão da câmera negada";
   return "Foto indisponível nesta marcação";
 }
@@ -125,35 +128,43 @@ export function EquipePonto({ empresa, mode, testSessionId }: { empresa: string;
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
   const [localPending, setLocalPending] = useState<OfflineMark[]>([]);
   const [loading, setLoading] = useState(false);
+  const panelSequence = useRef(0);
+  const detailSequence = useRef(0);
 
-  const loadLocalPending = useCallback(async () => {
+  const loadLocalPending = useCallback(async (userId: string) => {
     if (mode !== "teste") { setLocalPending([]); return; }
     try {
-      const { data: auth } = await getSupabaseBrowserClient().auth.getUser();
-      if (!auth.user) { setLocalPending([]); return; }
       const queue = await offlineQueue.list();
-      setLocalPending(queue.filter(mark => mark.userId === auth.user.id && mark.companyId === empresa && mark.mode === "teste"));
+      setLocalPending(queue.filter(mark => mark.userId === userId && mark.companyId === empresa && mark.mode === "teste"));
     } catch {
       setNotice("As pendências locais de teste não estão disponíveis neste navegador.");
     }
   }, [empresa, mode]);
 
   const fetchDetail = useCallback(async (userId: string, showError = true) => {
+    const requestId = ++detailSequence.current;
     const query = new URLSearchParams({ colaborador: userId, inicio, fim });
-    if (mode === "teste") query.set("modo", "teste");
+    if (mode === "teste") {
+      query.set("modo", "teste");
+      query.set("sessao", testSessionId ?? "");
+    }
     const response = await fetch(`/api/ponto/${encodeURIComponent(empresa)}/equipe?${query.toString()}`, { cache: "no-store" });
+    if (requestId !== detailSequence.current) return;
     if (!response.ok) {
       if (showError) setNotice("Não foi possível consultar os detalhes desta pessoa.");
       return;
     }
     setDetail(await response.json() as Detail);
-  }, [empresa, fim, inicio, mode]);
+  }, [empresa, fim, inicio, mode, testSessionId]);
 
   const load = useCallback(async () => {
-    if (mode === "teste" && !testSessionId) return;
+    const requestId = ++panelSequence.current;
+    if (mode === "teste" && !testSessionId) {
+      setData(null);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
-    setNotice(null);
-    await loadLocalPending();
     try {
       const query = new URLSearchParams({ inicio, fim });
       if (mode === "teste") {
@@ -162,12 +173,15 @@ export function EquipePonto({ empresa, mode, testSessionId }: { empresa: string;
       }
       const response = await fetch(`/api/ponto/${encodeURIComponent(empresa)}/equipe?${query.toString()}`, { cache: "no-store" });
       if (!response.ok) throw new Error("team_unavailable");
-      setData(await response.json() as Panel);
+      const next = await response.json() as Panel & { usuario_id?: string };
+      if (requestId !== panelSequence.current) return;
+      setData(next);
+      if (next.usuario_id) await loadLocalPending(next.usuario_id);
       if (selected) await fetchDetail(selected, false);
     } catch {
-      setNotice("A consulta da equipe não está disponível neste momento.");
+      if (requestId === panelSequence.current) setNotice("A consulta da equipe não está disponível neste momento.");
     } finally {
-      setLoading(false);
+      if (requestId === panelSequence.current) setLoading(false);
     }
   }, [empresa, fetchDetail, fim, inicio, loadLocalPending, mode, selected, testSessionId]);
 
@@ -259,12 +273,14 @@ export function EquipePonto({ empresa, mode, testSessionId }: { empresa: string;
       {notice && <p role="status" className="rounded-xl border border-sky-100 bg-sky-50 px-4 py-3 text-sm text-[var(--navy)]">{notice}</p>}
 
       {mode === "teste" && localPending.length > 0 && <article className="rounded-2xl border border-sky-200 bg-sky-50 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-semibold text-[var(--navy)]">Pendências de teste neste dispositivo</h2><p className="mt-1 text-xs text-slate-600">Esses registros não aparecem na equipe real e continuam preservados até a confirmação do servidor.</p></div><span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-[var(--navy)]">{localPending.length} pendente(s)</span></div>
+        <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-semibold text-[var(--navy)]">Pendências de teste neste dispositivo</h2><p className="mt-1 text-xs text-slate-600">As sessões anteriores permanecem separadas da sessão de teste atual.</p></div><span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-[var(--navy)]">{localPending.length} pendente(s)</span></div>
         <ul className="mt-3 divide-y divide-sky-100">
           {localPending.map(mark => {
             const location = classifyLocation({ latitude: mark.location.latitude, longitude: mark.location.longitude, precisao_metros: mark.location.accuracyMeters, localizacao: mark.location.state });
+            const photoPending = mark.photoState === "coletada" && Boolean(mark.photo) && !mark.uploadedPath;
+            const sessionText = mark.testSessionId === testSessionId ? "Sessão atual" : "Sessão anterior, preservada";
             return <li key={mark.commandId} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
-              <div><strong>{kindLabels[mark.kind]}</strong><p className="mt-0.5 text-xs text-slate-600">{new Date(mark.occurredAt).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })} · {location.label}{location.reason ? ` — ${location.reason}` : ""}{location.mapUrl && <> · <a href={location.mapUrl} target="_blank" rel="noreferrer" className="font-semibold text-[var(--gold-dark)]">Abrir no mapa</a></>}</p><p className="mt-0.5 text-xs text-slate-500">{mark.photoState === "coletada" ? "Foto aguardando sincronização" : mark.photoState === "negada" ? "Foto indisponível — permissão da câmera negada" : mark.photoState === "indisponivel" ? "Foto indisponível nesta marcação" : "Sem foto para esta marcação"}</p></div>
+              <div><strong>{kindLabels[mark.kind]}</strong><p className="mt-0.5 text-xs text-slate-600">{new Date(mark.occurredAt).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })} · {location.label}{location.reason ? ` — ${location.reason}` : ""}{location.mapUrl && <> · <a href={location.mapUrl} target="_blank" rel="noreferrer" className="font-semibold text-[var(--gold-dark)]">Abrir no mapa</a></>}</p><p className="mt-0.5 text-xs text-slate-500">{sessionText} · {mark.serverConfirmedAt ? photoPending ? "Marcação recebida; foto aguardando envio" : "Marcação recebida pelo servidor" : "Marcação aguardando envio"}</p><p className="mt-0.5 text-xs text-slate-500">{mark.photoState === "coletada" ? photoPending ? "Foto aguardando sincronização" : "Foto preservada para envio" : mark.photoState === "negada" ? "Foto indisponível — permissão da câmera negada" : mark.photoState === "indisponivel" ? "Foto indisponível nesta marcação" : "Sem foto para esta marcação"}</p></div>
               {mark.photoState === "coletada" && <button type="button" onClick={() => viewLocalPhoto(mark)} className="rounded-lg border border-[var(--gold-dark)] bg-white px-3 py-2 text-xs font-semibold text-[var(--navy)]">Ver foto</button>}
             </li>;
           })}
@@ -307,7 +323,7 @@ export function EquipePonto({ empresa, mode, testSessionId }: { empresa: string;
 
       {selected && <div role="dialog" aria-modal="true" aria-label="Detalhes do colaborador" className="fixed inset-0 z-50 flex justify-end bg-slate-950/45">
         <section className="h-full w-full max-w-3xl overflow-y-auto bg-white p-4 shadow-2xl sm:p-6">
-          <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs font-bold tracking-[.14em] text-[var(--gold-dark)]">{mode === "teste" ? "DETALHES DE TESTE" : "DETALHES DA JORNADA"}</p><h2 className="mt-1 text-2xl font-bold text-[var(--navy)]">{detail?.nome ?? "Colaborador"}</h2><p className="mt-1 text-sm text-slate-600">{new Date(`${inicio}T12:00:00-03:00`).toLocaleDateString("pt-BR")} a {new Date(`${fim}T12:00:00-03:00`).toLocaleDateString("pt-BR")}</p></div><div className="flex gap-2"><a href={`/api/ponto/${encodeURIComponent(empresa)}/relatorio?${new URLSearchParams({ colaborador: selected, inicio, fim, ...(mode === "teste" ? { modo: "teste" } : {}) }).toString()}`} className="rounded-lg bg-[var(--clinical,#2e7dd7)] px-3 py-2 text-xs font-semibold text-white">Baixar relatório individual</a><button type="button" onClick={() => { setSelected(null); setDetail(null); setPhotoUrl(null); }} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold">Fechar</button></div></div>
+          <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs font-bold tracking-[.14em] text-[var(--gold-dark)]">{mode === "teste" ? "DETALHES DE TESTE" : "DETALHES DA JORNADA"}</p><h2 className="mt-1 text-2xl font-bold text-[var(--navy)]">{detail?.nome ?? "Colaborador"}</h2><p className="mt-1 text-sm text-slate-600">{new Date(`${inicio}T12:00:00-03:00`).toLocaleDateString("pt-BR")} a {new Date(`${fim}T12:00:00-03:00`).toLocaleDateString("pt-BR")}</p></div><div className="flex gap-2"><a href={`/api/ponto/${encodeURIComponent(empresa)}/relatorio?${new URLSearchParams({ colaborador: selected, inicio, fim, ...(mode === "teste" ? { modo: "teste", sessao: testSessionId ?? "" } : {}) }).toString()}`} className="rounded-lg bg-[var(--clinical,#2e7dd7)] px-3 py-2 text-xs font-semibold text-white">Baixar relatório individual</a><button type="button" onClick={() => { setSelected(null); setDetail(null); setPhotoUrl(null); }} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold">Fechar</button></div></div>
           {!detail && <p className="mt-6 text-sm text-slate-500">Carregando marcações autorizadas…</p>}
           {detail && <div className="mt-5 space-y-4">
             {(() => {
@@ -326,15 +342,17 @@ export function EquipePonto({ empresa, mode, testSessionId }: { empresa: string;
                   <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-bold text-[var(--navy)]">{new Date(`${date}T12:00:00-03:00`).toLocaleDateString("pt-BR", { dateStyle: "long" })}</h3>{mode === "teste" && <p className="mt-1 text-xs text-slate-500">Sessão de teste isolada</p>}</div><div className="flex gap-4 text-xs"><span><strong className="block text-slate-500">Trabalhadas</strong>{duration(values.worked)}</span><span><strong className="block text-slate-500">Intervalo</strong>{duration(values.paused)}</span></div></div>
                   <ol className="mt-4 divide-y divide-slate-100">
                     {[...marks].sort((a, b) => Date.parse(eventTime(a)) - Date.parse(eventTime(b))).map(mark => {
-                      const evidence = mark.evidencia;
+                      const local = localPending.find(item => item.commandId === mark.command_id);
+                      const photoPending = Boolean(local && local.photoState === "coletada" && local.photo && !local.uploadedPath);
+                      const evidence = photoPending ? { ...mark.evidencia, foto: "aguardando_envio" } : mark.evidencia;
                       const location = classifyLocation(locationData(mark));
-                      const issues = [...new Set((mark.ocorrencias ?? []).map(item => occurrenceText[item] ?? "Há uma pendência nesta marcação."))];
+                      const issues = [...new Set((mark.ocorrencias ?? []).filter(item => !(item === "foto_indisponivel" && photoPending)).map(item => occurrenceText[item] ?? "Há uma pendência nesta marcação."))];
                       return <li key={mark.id} className="py-4">
                         <div className="flex flex-wrap justify-between gap-3"><strong className="text-[var(--navy)]">{kindLabels[mark.tipo]}</strong><span className="text-sm tabular-nums text-slate-700">{new Date(eventTime(mark)).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}</span></div>
                         {mark.offline && <p className="mt-1 text-xs text-slate-500">Feita sem conexão. Recebida pelo servidor em {mark.sincronizado_em ? new Date(mark.sincronizado_em).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "horário não informado"}.</p>}
                         <div className="mt-3 grid gap-2 text-sm text-slate-700">
                           <p><strong>Localização:</strong> {location.label}{location.reason && <span className="ml-1 text-slate-600">— {location.reason}</span>}{location.mapUrl && <> · <a href={location.mapUrl} target="_blank" rel="noreferrer" className="font-semibold text-[var(--gold-dark)]">Abrir no mapa</a></>}</p>
-                          <p><strong>Foto:</strong> {photoText(evidence?.foto)} {evidence?.foto_caminho && <button type="button" onClick={() => void viewPhoto(evidence.foto_caminho)} className="ml-2 font-semibold text-[var(--gold-dark)]">Ampliar foto</button>}</p>
+                          <p><strong>Foto:</strong> {photoText(evidence?.foto)} {evidence?.foto_caminho && <button type="button" onClick={() => void viewPhoto(evidence.foto_caminho)} className="ml-2 font-semibold text-[var(--gold-dark)]">Ampliar foto</button>}{photoPending && local?.photo && <button type="button" onClick={() => viewLocalPhoto(local)} className="ml-2 font-semibold text-[var(--gold-dark)]">Ver foto salva no dispositivo</button>}</p>
                           {issues.length > 0 && <ul className="list-inside list-disc text-xs text-slate-600">{issues.map(issue => <li key={issue}>{issue}</li>)}</ul>}
                         </div>
                       </li>;
@@ -358,3 +376,4 @@ function formatCell(person: Person, kind: Kind) {
   const value = person.marcacoes.find(mark => mark.tipo === kind)?.horario;
   return value ? new Date(value).toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" }) : "—";
 }
+
