@@ -10,7 +10,7 @@ import ExcelJS from "exceljs";
 
 import {
   PREFIXO, PyDate, Resposta, contextProcessor, flash, redirect, render_template, request, route,
-  sendFile, session, url_for,
+  sendFile, session, url_for, q as sqlq,
 } from "../core/flask";
 import { lerArquivo } from "../core/arquivos";
 import { ultimoDiaMes, pyRound } from "../core/py";
@@ -1861,6 +1861,24 @@ export function registrar() {
       total_vencendo: _soma(vencendo_mes), total_vencidas: _soma(vencidas_ativas), total_retirada: _soma(em_retirada),
       withdrawal_days: WITHDRAWAL_SUGGESTION_DAYS, resumo_comunicacao,
     });
+  });
+
+  // Recalcula no Finanças (contas a pagar) as previsões futuras de rendimentos e retiradas de TODOS os cotistas,
+  // consolidadas por cliente e produto. Só datas a partir de hoje; lançamentos já pagos não são alterados.
+  route("condominios_recalcular_previsoes", "/condominios/vencimentos/recalcular-previsoes", ["POST"], async () => {
+    const fc = await import("../modulos/contratos/financas_cotas");
+    const clientes = await sqlq("SELECT DISTINCT client_id FROM shares WHERE status IN ('ativa', 'inativa') ORDER BY client_id");
+    let criados = 0, alterados = 0, cancelados = 0, n = 0;
+    const erros: string[] = [];
+    for (const c of clientes as any[]) {
+      try {
+        const r = await fc.sincronizar_cliente(Number(c.client_id));
+        criados += r.criados; alterados += r.alterados; cancelados += r.cancelados; n++;
+      } catch (e: any) { erros.push(`cliente ${c.client_id}: ${String(e?.message ?? e)}`); }
+    }
+    flash(`Previsões do Finanças recalculadas para ${n} cotista(s): ${criados} criada(s), ${alterados} ajustada(s), ${cancelados} cancelada(s).` +
+      (erros.length ? ` Erros: ${erros.slice(0, 5).join("; ")}` : ""), erros.length ? "error" : "success");
+    return redirect(url_for("condominios_vencimentos"));
   });
 
   const cotaOuVolta = async (sid: number) => {
