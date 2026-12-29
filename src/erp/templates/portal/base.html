@@ -16,7 +16,7 @@
       --font-head:'{{ t.font_head }}', 'Poppins', 'Segoe UI', sans-serif;
     }
   </style>
-  <link rel="stylesheet" href="{{ url_for('static', filename='portal/portal.css') }}?v=4">
+  <link rel="stylesheet" href="{{ url_for('static', filename='portal/portal.css') }}?v=5">
   <link rel="stylesheet" href="{{ url_for('static', filename='portal/tema.css') }}?v=2">
   <script>try { if (localStorage.getItem('tema') === 'escuro') document.documentElement.setAttribute('data-tema', 'escuro'); } catch (e) {}</script>
   <link rel="stylesheet" href="{{ url_for('static', filename='portal/inicio.css') }}?v=5">
@@ -44,13 +44,8 @@
         {% if acesso_juridico %}<a class="tb-btn" href="{{ url_for('juridico.geral') }}">{{ ic('account_balance') }}<span class="lbl">Jurídico</span></a>{% endif %}
       {% endblock %}
       {% if portal_user.admin %}
-        <details class="tb-more {{ 'tb-more-on' if request.path.startswith('/erp/central/') or (request.endpoint and request.endpoint.startswith('portal_admin')) }}">
-          <summary class="tb-btn tb-more__trigger">{{ ic('apps') }}<span class="lbl">Gestão</span>{{ ic('expand_more') }}</summary>
-          <div class="tb-more__menu">
-            <a class="tb-more__item" href="/erp/central/plano">{{ ic('checklist') }}<span>Plano de ação</span></a>
-            <a class="tb-more__item" href="{{ url_for('portal_admin') }}">{{ ic('admin_panel_settings') }}<span>Administração</span></a>
-          </div>
-        </details>
+        <a class="tb-btn {{ 'tb-on' if request.path.startswith('/erp/central/') }}" href="/erp/central/plano" title="Plano de ação">{{ ic('checklist') }}<span class="lbl">Plano de ação</span></a>
+        <a class="tb-btn {{ 'tb-on' if request.endpoint and request.endpoint.startswith('portal_admin') }}" href="{{ url_for('portal_admin') }}" title="Administração e configurações">{{ ic('admin_panel_settings') }}<span class="lbl">Administração</span></a>
       {% endif %}
       {% endif %}
       <button type="button" class="tb-btn tb-tema" id="tb-tema" title="Alternar tema claro / escuro" aria-label="Alternar tema claro / escuro">
@@ -89,6 +84,7 @@
 </main>
 <script>
 (function () {
+  document.querySelectorAll('.topbar .tb-btn').forEach(function (x) { var l = x.querySelector('.lbl'); if (l && !x.title) x.title = l.textContent.trim(); });
   var b = document.getElementById('tb-tema'); if (!b) return;
   b.addEventListener('click', function () {
     var h = document.documentElement, escuro = h.getAttribute('data-tema') !== 'escuro';
