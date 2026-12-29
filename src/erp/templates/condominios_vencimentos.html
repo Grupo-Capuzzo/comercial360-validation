@@ -8,6 +8,10 @@
   <div class="page-header-title">Vencimentos e Retiradas</div>
   <div class="page-header-sub">Cotas vencendo, vencidas, em retirada e prontas para inativar</div>
 </div>
+<form method="post" action="{{ url_for('condominios_recalcular_previsoes') }}" style="margin:-6px 0 14px;"
+      onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent='Recalculando…';">
+  <button type="submit" class="btn btn-secondary" title="Gera/atualiza no contas a pagar da Assessoria as previsões futuras de rendimentos e retiradas de todos os cotistas (consolidadas por cliente e produto). Lançamentos já pagos não mudam.">🔁 Recalcular previsões de todos os cotistas no Finanças</button>
+</form>
 
 <!-- KPIs -->
 <div class="metrics-grid" style="grid-template-columns: repeat(4,1fr);">
