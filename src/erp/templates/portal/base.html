@@ -74,6 +74,16 @@
     </details>
   </div>
 </header>
+<script>
+/* Em notebook/desktop a barra fica sempre aberta (o <details> fechado esconderia os ícones); só no celular vira o botão Menu. */
+(function () {
+  var m = document.querySelector('.tb-menu'); if (!m || !window.matchMedia) return;
+  var mq = window.matchMedia('(min-width: 761px)');
+  function ajustar() { m.open = mq.matches; }
+  ajustar();
+  if (mq.addEventListener) mq.addEventListener('change', ajustar); else if (mq.addListener) mq.addListener(ajustar);
+})();
+</script>
 {% endif %}{% endblock %}
 
 <main class="wrap">
