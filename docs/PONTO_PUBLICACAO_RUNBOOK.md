@@ -49,3 +49,10 @@ Não criar uma nova Web App, alterar variáveis, credenciais, banco, migrations 
 - Validações no banco: autorização do login e da empresa previstos, leitura RLS restrita, sem permissão de escrita direta na tabela de teste, bucket privado, sequência completa e idempotência, bloqueio de segunda entrada/saída, horário offline original, e uma única vencedora em duas chamadas concorrentes.
 - As verificações transacionais da sequência e do evento offline foram revertidas. A concorrência foi testada com duas chamadas simultâneas na tabela isolada de teste; uma marcação de teste permaneceu nela e uma auditoria correspondente foi gravada. Os totais das tabelas reais permaneceram inalterados.
 - A captura real da webcam e do GPS e a sincronização do navegador offline ainda exigem validação física no Portal; os testes automatizados não comprovam hardware nem ciclo real de rede.
+
+
+## Destino operacional Supabase (verificado em 29/12/2026)
+
+O Portal publicado aponta para a organização **Grupo Capuzzo** (zcgyhbzebilirfbiwgke), projeto **gc-core** (skpromvricuypwordhwe). A referência da organização identifica a organização; a referência do projeto identifica o banco/serviços usados pelo Portal. Confirme ambas antes de executar migrations ou recuperar evidências. O projeto antigo servopa-integrations (umvldqzzliqmgkvoedyd) não é o destino atual do Portal; não aplique nele correções do Ponto por suposição.
+
+A migration 20261229185911_ponto_gc_core_sincronizacao foi aplicada e registrada no gc-core. Para recuperar evidências históricas, verifique sempre os caminhos já referenciados por ponto.evidencias_marcacao, mantenha o bucket ponto-evidencias privado e preserve os objetos originais no projeto de origem.
