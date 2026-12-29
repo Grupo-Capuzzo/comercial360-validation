@@ -27,17 +27,26 @@
     <button type="button" class="btn-pill fin-btn mini" data-lote="renovar">{{ ic('autorenew') }} Renovar selecionadas</button>
     <button type="button" class="btn-pill outline fin-btn mini" data-lote="retirar">{{ ic('event') }} Marcar retirada</button>
   </div>
+  {% elif lista %}
+  <div class="vc-lote" id="vc-lote" hidden>
+    <b id="vc-n">0</b> selecionada(s)
+    <button type="button" class="btn-pill fin-btn mini" id="vc-fin-lote">{{ ic('check') }} Finalizar selecionadas</button>
+    <span class="co-dica" style="margin:0">Cada cota é finalizada na sua data efetiva.</span>
+  </div>
+  <form method="post" id="vc-fin-form" action="{{ url_for('financas.cond_cotas_finalizar_lote', slug=empresa.slug) }}" hidden>
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}"></form>
   {% endif %}
   <div style="overflow-x:auto">
   <table class="pr-tabela vc-tab">
     <thead><tr>
-      {% if aba != 'retiradas' %}<th><input type="checkbox" id="vc-todas" title="Selecionar todas"></th>{% endif %}
+      <th><input type="checkbox" id="vc-todas" title="{{ 'Selecionar todas as que já podem ser finalizadas' if aba == 'retiradas' else 'Selecionar todas' }}"></th>
       <th>{{ 'Efetiva em' if aba == 'retiradas' else 'Vencimento' }}</th><th>Cotista</th><th>Produto</th><th>Cota</th><th class="num">Valor</th><th class="num">Ações</th></tr></thead>
     <tbody>
     {% for s in lista %}
       {% set dt = (s.withdrawal_effective_date or s.maturity_date) if aba == 'retiradas' else s.maturity_date %}
       <tr>
-        {% if aba != 'retiradas' %}<td>{% if not s.withdrawal_requested %}<input type="checkbox" class="vc-sel" value="{{ s.id }}">{% endif %}</td>{% endif %}
+        {% if aba != 'retiradas' %}<td>{% if not s.withdrawal_requested %}<input type="checkbox" class="vc-sel" value="{{ s.id }}">{% endif %}</td>
+        {% else %}<td>{% if (s.withdrawal_effective_date or '9') <= hoje %}<input type="checkbox" class="vc-sel" value="{{ s.id }}">{% endif %}</td>{% endif %}
         <td style="{{ 'color:var(--fin-neg);font-weight:600' if dt and dt < hoje }}">{{ data_br(dt) if dt else '—' }}</td>
         <td><a href="{{ url_for('financas.cond_cotista', slug=empresa.slug, cid=s.client_id) }}"><b>{{ s.cliente }}</b></a>
           <small class="vc-cont">{{ s.email or '' }}{{ ' · ' if s.email and s.phone }}{{ s.phone or '' }}</small></td>
@@ -130,6 +139,14 @@
   function atualiza() { if (!barra) return; var n = marcadas().length; barra.hidden = !n; document.getElementById('vc-n').textContent = n; }
   sel.forEach(function (c) { c.addEventListener('change', atualiza); });
   if (todas) todas.addEventListener('change', function () { sel.forEach(function (c) { c.checked = todas.checked; }); atualiza(); });
+  var fin = document.getElementById('vc-fin-lote');
+  if (fin) fin.addEventListener('click', function () {
+    var m = marcadas(); if (!m.length) return;
+    if (!confirm('Finalizar a retirada e inativar ' + m.length + ' cota(s)? Cada uma é finalizada na sua data efetiva.')) return;
+    var f = document.getElementById('vc-fin-form');
+    m.forEach(function (i) { f.insertAdjacentHTML('beforeend', '<input type="hidden" name="share_ids[]" value="' + i + '">'); });
+    fin.disabled = true; f.submit();
+  });
   var URL_TERMO = { renovar: '{{ url_for("financas.cond_termo", slug=empresa.slug, tipo="renovacao") }}', retirar: '{{ url_for("financas.cond_termo", slug=empresa.slug, tipo="retirada") }}' };
   document.querySelectorAll('[data-lote]').forEach(function (b) {
     b.addEventListener('click', function () {
