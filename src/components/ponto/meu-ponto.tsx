@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { offlineQueue, type OfflineMark } from "@/lib/ponto/offline-queue";
 import { captureLocation, type LocationCapture } from "@/lib/ponto/location-capture.mjs";
-import { mergeHistoryMarks, photoForRegistration, photoStillPending, syncFailureMessage, syncStateLabel } from "@/lib/ponto/sync-state.mjs";
+import { mergeHistoryMarks, photoForRegistration, photoStillPending, shouldSendWithOriginalTime, syncFailureMessage, syncStateLabel } from "@/lib/ponto/sync-state.mjs";
 
 type Kind = "entrada" | "pausa" | "retorno" | "saida";
 type Mode = "real" | "teste";
@@ -503,6 +503,10 @@ export function MeuPonto({
     if (isTest && !mark.testSessionId) throw new Error("test_session_required");
 
     if (!mark.serverConfirmedAt) {
+      if (shouldSendWithOriginalTime(mark)) {
+        mark.offline = true;
+        await offlineQueue.update(mark);
+      }
       const photo = photoForRegistration(mark);
       let response: Response;
       try {
@@ -625,7 +629,12 @@ export function MeuPonto({
           else if (!currentRemaining.length && mode === "teste" && otherTestRemaining) setNotice("Esta sessão de teste foi sincronizada. Há pendências preservadas em outras sessões.");
           else if (!currentRemaining.length) setNotice("Sincronização concluída.");
           else if (currentRemaining.every(mark => mark.status === "conflito")) setNotice("Há marcações em conflito preservadas para revisão.");
-          else if (currentRemaining.some(photoStillPending)) setNotice("As marcações chegaram ao servidor. Há foto(s) aguardando envio.");
+          else if (currentRemaining.some(photoStillPending)) {
+            const allMarksConfirmed = currentRemaining.every(mark => Boolean(mark.serverConfirmedAt));
+            setNotice(allMarksConfirmed
+              ? "As marcações chegaram ao servidor. Há foto(s) aguardando envio."
+              : "Há marcações ou fotos aguardando envio. Os itens ainda não confirmados continuam salvos neste dispositivo.");
+          }
         }
         return done;
       };
