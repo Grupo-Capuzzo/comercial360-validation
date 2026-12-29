@@ -177,7 +177,7 @@ export async function pode_ver(user: any, slug: string) {
 }
 
 /** Setores dos chamados. Cada usuário recebe os chamados dos setores marcados em Administração. */
-export const SETORES = ["Financeiro", "Comercial", "Processos", "Contábil", "Jurídico"];
+export const SETORES = ["Financeiro", "Comercial", "Pós-venda", "Processos", "Contábil", "Jurídico"];
 export async function setores_do_usuario(uid: number): Promise<string[]> {
   return memo(`portal:set:${uid}`, TTL, async () => (await q("SELECT setor FROM portal_usuario_setores WHERE usuario_id = ?", [uid])).map((r) => r.setor as string));
 }
