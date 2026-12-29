@@ -24,6 +24,7 @@ export type HistoryMark = {
 };
 export function photoForRegistration(mark: SyncMark): { state: SyncMark["photoState"]; storagePath?: string };
 export function photoStillPending(mark: SyncMark): boolean;
+export function shouldSendWithOriginalTime(mark: SyncMark, now?: Date): boolean;
 export function mergeHistoryMarks(serverMarks: HistoryMark[], localMarks: SyncMark[]): HistoryMark[];
 export function syncStateLabel(syncing: boolean, pending: SyncMark[]): string;
 export function syncFailureMessage(code: string, mark: SyncMark): string;
