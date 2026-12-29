@@ -242,4 +242,23 @@
 </section>
 {% endif %}
 {% endif %}
+<script>
+/* Ao conciliar/ignorar/criar a página recarrega: volta para o mesmo ponto da tela em vez de subir para o início. */
+(function () {
+  var CH = 'cz-scroll';
+  try {
+    var v = JSON.parse(sessionStorage.getItem(CH) || 'null');
+    sessionStorage.removeItem(CH);
+    if (v && v.p === location.pathname && Date.now() - v.t < 60000) {
+      if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+      var ir = function () { window.scrollTo(0, v.y); };
+      ir(); window.addEventListener('load', ir); setTimeout(ir, 150);
+    }
+  } catch (e) {}
+  document.addEventListener('submit', function (e) {
+    if (e.defaultPrevented) return;
+    try { sessionStorage.setItem(CH, JSON.stringify({ p: location.pathname, y: window.scrollY, t: Date.now() })); } catch (err) {}
+  });
+})();
+</script>
 {% endblock %}
