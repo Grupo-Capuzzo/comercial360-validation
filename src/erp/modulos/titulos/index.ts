@@ -428,6 +428,24 @@ export function registrar() {
     return redirect(url_for("titulos.titulo", { slug,  tid }));
   });
 
+  // Taxa de juros de título antigo (gerado fora do sistema): passa a valer no recálculo diário dos atrasos,
+  // aqui e no contas a receber. Títulos com contrato do sistema mantêm a taxa contratada.
+  post("titulos.taxa", "/financas/<slug>/titulos/<int:tid>/taxa", async (slug: string, tid: number) => {
+    if (slug !== EMPRESA) abort(404);
+    checar_csrf();
+    const t = await q1("SELECT * FROM private_loans WHERE id = ?", [tid]);
+    if (!t) abort(404);
+    const volta = redirect(url_for("titulos.titulo", { slug, tid }));
+    if (t.contrato_id) { flash("Este título tem contrato do sistema: a taxa é a contratada.", "error"); return volta; }
+    const taxa = num_br(request().form.get("taxa")) / 100;
+    if (!(taxa >= 0) || taxa > 0.5) { flash("Informe a taxa mensal em %, por exemplo 3,5.", "error"); return volta; }
+    const diaria = Math.pow(1 + taxa, 1 / 30) - 1;
+    await run("UPDATE private_loans SET interest_rate_monthly = ?, interest_rate_daily = ?, updated_at = ? WHERE id = ?", [taxa, diaria, agora(), tid]);
+    await atualizar_titulos([tid]);
+    flash(`Taxa de ${pct(taxa)} salva. Parcelas em atraso recalculadas aqui e no contas a receber.`, "success");
+    return volta;
+  });
+
   post("titulos.pagamento", "/financas/<slug>/titulos/<int:tid>/pagamento", async (slug: string, tid: number) => {
     if (slug !== EMPRESA) abort(404);
     checar_csrf();

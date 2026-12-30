@@ -40,6 +40,20 @@
 </section>
 {% endif %}
 
+{% if not tit.contrato_id %}
+<section class="vg-box">
+  <header><h3>{{ fic('calculo') }} Taxa de juros do título</h3><span>{{ 'título gerado fora do sistema' if tit.origem == 'omie' else 'título sem contrato no sistema' }}</span></header>
+  <form method="post" class="tp-acoes" action="{{ url_for('titulos.taxa', slug=empresa.slug, tid=tit.id) }}">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <label class="lbl" style="margin:0">Juros ao mês (%)</label>
+    <input class="inp" name="taxa" inputmode="decimal" value="{{ ((tit.taxa * 100)|round(4))|string|replace('.', ',') if tit.taxa else '' }}" placeholder="ex.: 3,5" style="max-width:130px">
+    <button class="btn-pill fin-btn">Salvar taxa</button>
+    {% if not tit.taxa %}<span class="pr-st aviso">Sem taxa: os atrasos não estão sendo corrigidos</span>{% endif %}
+  </form>
+  <p class="fin-sub" style="margin:.4rem 0 0">Com a taxa informada, o sistema atualiza todo dia as parcelas em atraso (pro rata dia) aqui e nos lançamentos do contas a receber.</p>
+</section>
+{% endif %}
+
 <section class="vg-box">
   <header><h3>{{ fic('calendario') }} Parcelas</h3><span>situação em {{ data_br(hoje_iso) }}</span></header>
   <div class="tp-wrap"><table class="pr-tabela">
@@ -47,7 +61,7 @@
       <th class="num">Encargos do atraso</th><th class="num">Juros em aberto</th><th class="num">Principal em aberto</th><th class="num">A receber hoje</th><th>Situação</th></tr></thead>
     <tbody>
     {% for p in tit.parcelas %}
-      <tr><td>{{ p.installment_number }}/{{ tit.parcelas|length }}</td><td>{{ data_br(p.vencimento) }}</td>
+      <tr><td>{{ p.installment_number }}/{{ tit.installments_count or tit.parcelas|length }}</td><td>{{ data_br(p.vencimento) }}</td>
         <td class="num">{{ moeda(p.valor) }}</td><td class="num">{{ moeda(p.sit.pago) if p.sit.pago else '—' }}</td>
         <td class="num {{ 'tp-neg' if p.sit.encargos }}">{{ moeda(p.sit.encargos) if p.sit.encargos else '—' }}</td>
         <td class="num">{{ moeda(p.sit.juros) }}</td><td class="num">{{ moeda(p.sit.principal) }}</td>
