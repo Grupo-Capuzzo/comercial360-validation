@@ -12,7 +12,7 @@ Para considerar o Ponto publicado, o registro da Hostinger precisa mostrar o dep
 2. Na conta Hostinger já existente, abrir a Web App que atende `portal.grupocapuzzo.com.br`.
 3. Conferir que a fonte é o repositório `Grupo-Capuzzo/comercial360-validation` e a branch `main`.
 4. Publicar a fonte atual do GitHub. Registrar o ID, o status e o SHA que a Hostinger efetivamente serviu. Não selecionar uma fonte anterior ou uma restauração.
-5. Abrir o Portal autenticado e validar a rota `/ponto/eedb1f91-0f95-4072-a80c-ff216f97e8de`. Para esta correção, a aba Equipe deve classificar a precisão como boa, aproximada ou baixa e explicar que precisão acima de 300 m não comprova presença física.
+5. Abrir o Portal autenticado e validar `/erp/inicio`, o card corporativo Ponto e a rota `/ponto`. O endereço legado `/ponto/<empresa>` deve redirecionar com segurança para `/ponto`, que resolve o vínculo funcional do usuário autenticado.
 
 O procedimento genérico de publicação da Web App também consta em `docs/ASSESSORIA_HTTP500.md`, na seção “Aplicação na Hostinger após autorização”.
 
@@ -56,3 +56,12 @@ Não criar uma nova Web App, alterar variáveis, credenciais, banco, migrations 
 O Portal publicado aponta para a organização **Grupo Capuzzo** (zcgyhbzebilirfbiwgke), projeto **gc-core** (skpromvricuypwordhwe). A referência da organização identifica a organização; a referência do projeto identifica o banco/serviços usados pelo Portal. Confirme ambas antes de executar migrations ou recuperar evidências. O projeto antigo servopa-integrations (umvldqzzliqmgkvoedyd) não é o destino atual do Portal; não aplique nele correções do Ponto por suposição.
 
 A migration 20261229185911_ponto_gc_core_sincronizacao foi aplicada e registrada no gc-core. Para recuperar evidências históricas, verifique sempre os caminhos já referenciados por ponto.evidencias_marcacao, mantenha o bucket ponto-evidencias privado e preserve os objetos originais no projeto de origem.
+
+## Acesso corporativo do Ponto
+
+- O ponto de entrada canônico é `/ponto`, acessível pela autenticação existente do Portal. A página inicial `/erp/inicio` apresenta o card corporativo, sem depender de acesso ao Ether Nexus ou de permissão em módulos de empresa.
+- `ponto.identidade_corporativa()` (migration `20261230165517_ponto_acesso_corporativo`) consulta, com `SECURITY INVOKER` e RLS, somente os vínculos ativos do usuário autenticado. Ela retorna a empresa quando há exatamente um vínculo; sem vínculo ou com vínculos ambíguos, o frontend mostra orientação e não escolhe uma empresa por conta própria.
+- A função foi aplicada e registrada em `supabase_migrations.schema_migrations` no projeto operacional `gc-core`. Foi verificado `search_path` vazio, execução negada a `anon` e concedida a `authenticated`.
+- O acesso à aba Equipe continua baseado nas permissões específicas de Ponto existentes, com escopo empresarial. A centralização da entrada não concede automaticamente acesso de gestão aos demais vínculos ou empresas.
+- Links antigos para `/ponto/<empresa>` e para o módulo Ponto dentro do Ether Nexus redirecionam para a rota corporativa. A antiga prévia visual `/ponto-piloto` também direciona ao módulo real para não apresentar registros demonstrativos.
+- Os registros reais e de teste, a fila offline, as fotos e as demais evidências não foram modificados pela centralização.

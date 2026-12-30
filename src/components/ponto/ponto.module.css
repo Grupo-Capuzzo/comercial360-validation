@@ -1,26 +1,34 @@
 .app {
-  --nexus: #0b3d91;
-  --clinical: #2e7dd7;
-  --cyan: #52d1e6;
-  --graphite: #2e2e2e;
+  --capuzzo-ink: #11100e;
+  --capuzzo-gold: #c6a348;
+  --capuzzo-gold-light: #e5d282;
+  --capuzzo-ivory: #f7f6f2;
+  --navy: var(--capuzzo-ink);
+  --clinical: var(--capuzzo-gold);
+  --gold-dark: var(--capuzzo-gold);
+  --gold: var(--capuzzo-gold);
+  --gold-light: var(--capuzzo-gold-light);
+  --off-white: var(--capuzzo-ivory);
+  --graphite: var(--capuzzo-ink);
   --neutral: #d9d9d9;
-  --off-white: #f7f8fa;
-  --navy: var(--nexus);
-  --gold-dark: var(--clinical);
-  --gold: var(--cyan);
-  --gold-light: var(--cyan);
-  --ink: var(--graphite);
+  --ink: var(--capuzzo-ink);
 
   border-radius: 1.5rem;
   background: var(--off-white);
   color: var(--graphite);
-  font-family: Poppins, "Segoe UI", sans-serif;
+  font-family: Lato, "Segoe UI", sans-serif;
   padding: clamp(1rem, 3vw, 2rem);
 }
 
 .app :global(.font-serif),
 .app :global(.font-sans) {
-  font-family: Poppins, "Segoe UI", sans-serif;
+  font-family: Lato, "Segoe UI", sans-serif;
+}
+
+.app :global(h1),
+.app :global(h2),
+.app :global(h3) {
+  font-family: Raleway, Lato, "Segoe UI", sans-serif;
 }
 
 .app :global(button) {
@@ -34,8 +42,17 @@
 }
 
 .app :global(article) {
-  border-color: #dce4ee;
-  box-shadow: 0 8px 24px rgba(11, 61, 145, 0.045);
+  border-color: #dedbd2;
+  box-shadow: 0 8px 24px rgba(17, 16, 14, 0.045);
+}
+
+.app :global([class~="bg-[var(--gold-dark)]"]) {
+  background-color: var(--capuzzo-gold) !important;
+  color: var(--capuzzo-ink) !important;
+}
+
+.app :global([class~="text-[var(--gold-dark)]"]) {
+  color: var(--capuzzo-ink) !important;
 }
 
 .app :global(table th) {
@@ -47,6 +64,45 @@
   border-color: #cbd5e1;
   border-radius: 0.65rem;
   min-height: 2.5rem;
+}
+
+:global(html[data-tema="escuro"]) .app {
+  --capuzzo-ink: #e8e6e1;
+  --capuzzo-gold: #e5d282;
+  --capuzzo-gold-light: #c6a348;
+  --capuzzo-ivory: #101216;
+  --graphite: #e8e6e1;
+  --neutral: #34363b;
+  background: #101216;
+  color: #e8e6e1;
+}
+
+:global(html[data-tema="escuro"]) .app :global(.bg-white) {
+  background-color: #181b21 !important;
+}
+
+:global(html[data-tema="escuro"]) .app :global(.bg-slate-50),
+:global(html[data-tema="escuro"]) .app :global(.bg-slate-100) {
+  background-color: #20232a !important;
+}
+
+:global(html[data-tema="escuro"]) .app :global([class~="text-slate-900"]),
+:global(html[data-tema="escuro"]) .app :global([class~="text-slate-800"]),
+:global(html[data-tema="escuro"]) .app :global([class~="text-slate-700"]),
+:global(html[data-tema="escuro"]) .app :global([class~="text-slate-600"]),
+:global(html[data-tema="escuro"]) .app :global([class~="text-[var(--navy)]"]) {
+  color: #e8e6e1 !important;
+}
+
+:global(html[data-tema="escuro"]) .app :global([class~="text-slate-500"]),
+:global(html[data-tema="escuro"]) .app :global([class~="text-slate-400"]) {
+  color: #aaa59b !important;
+}
+
+:global(html[data-tema="escuro"]) .app :global([class~="border-slate-100"]),
+:global(html[data-tema="escuro"]) .app :global([class~="border-slate-200"]),
+:global(html[data-tema="escuro"]) .app :global([class~="border-slate-300"]) {
+  border-color: rgba(232, 230, 225, .14) !important;
 }
 
 @media (max-width: 640px) {

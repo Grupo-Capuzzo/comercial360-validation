@@ -13,7 +13,7 @@
     "lint:fix": "eslint . --fix",
     "typecheck": "tsc --noEmit",
     "test:crm-scope": "node --test tests/crm-scope/*.test.mjs",
-    "test:ponto": "node --test tests/ponto-diario.test.mjs tests/ponto-location.test.mjs tests/ponto-offline-scope.test.mjs tests/ponto-sync-state.test.mjs"
+    "test:ponto": "node --test tests/ponto-diario.test.mjs tests/ponto-location.test.mjs tests/ponto-offline-scope.test.mjs tests/ponto-sync-state.test.mjs tests/ponto-corporate-access.test.mjs tests/ponto-corporate-rls.test.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
