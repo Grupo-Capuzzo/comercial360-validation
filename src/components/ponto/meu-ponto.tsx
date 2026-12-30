@@ -1,6 +1,5 @@
 "use client";
 
-import Image from "next/image";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { offlineQueue, type OfflineMark } from "@/lib/ponto/offline-queue";
@@ -835,19 +834,16 @@ export function MeuPonto({
   return (
     <section className="mx-auto max-w-5xl space-y-5">
       <header className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex min-w-0 items-center gap-3">
-          <Image src="/portal/logos/ethernexus.png" alt="Ether Nexus" width={52} height={52} className="h-12 w-12 rounded-xl object-contain" />
-          <div className="min-w-0">
-            <p className="text-xs font-bold tracking-[.16em] text-[var(--gold-dark)]">ETHER NEXUS · PILOTO</p>
+        <div className="min-w-0">
+            <p className="text-xs font-bold tracking-[.16em] text-[var(--gold-dark)]">PONTO CORPORATIVO · PILOTO</p>
             <h1 className="text-2xl font-bold text-[var(--navy)] sm:text-3xl">Meu ponto</h1>
             <p className="mt-1 text-sm text-slate-600">Olá, {profileName || data?.nome || "colaborador"}. {formatDate(clockNow)}</p>
-          </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {mode === "teste" && <button type="button" onClick={() => void restartTest()} className="rounded-lg border border-[var(--gold-dark)] px-3 py-2 text-sm font-semibold text-[var(--navy)] hover:bg-white">Reiniciar teste</button>}
           {mode === "real" && data?.modo_teste_autorizado === true && <button type="button" onClick={() => void beginTestMode()} className="rounded-lg border border-[var(--gold-dark)] px-3 py-2 text-sm font-semibold text-[var(--navy)] hover:bg-white">Modo de teste</button>}
           <button type="button" onClick={() => setHistoryOpen(true)} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-[var(--navy)] hover:border-[var(--gold-dark)]">Histórico</button>
-          <a href={reportHref} className="rounded-lg bg-[var(--gold-dark)] px-3 py-2 text-sm font-semibold text-white hover:brightness-95">Baixar relatório</a>
+          <a href={reportHref} className="rounded-lg bg-[var(--gold-dark)] px-3 py-2 text-sm font-semibold text-[#11100e] hover:brightness-95">Baixar relatório</a>
         </div>
       </header>
 
@@ -943,7 +939,7 @@ export function MeuPonto({
           </section>}
           <div className="mt-5 flex justify-end gap-2">
             <button type="button" onClick={closeModal} disabled={sending} className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold">Cancelar</button>
-            <button type="button" onClick={() => void save()} disabled={sending} className="rounded-lg bg-[var(--navy)] px-5 py-2.5 text-sm font-bold text-white hover:bg-[var(--gold-dark)] disabled:opacity-60">{sending ? "Salvando…" : "Marcar ponto"}</button>
+            <button type="button" onClick={() => void save()} disabled={sending} className="rounded-lg bg-[var(--gold-dark)] px-5 py-2.5 text-sm font-bold text-[#11100e] hover:brightness-95 disabled:opacity-60">{sending ? "Salvando…" : "Marcar ponto"}</button>
           </div>
         </section>
       </div>}
@@ -957,7 +953,7 @@ export function MeuPonto({
           <div className="mt-5 grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
             <label className="text-xs font-semibold text-slate-600">Data inicial<input type="date" value={historyStart} max={historyEnd} onChange={event => setHistoryStart(event.target.value)} className="mt-1 w-full border px-3 py-2 text-sm" /></label>
             <label className="text-xs font-semibold text-slate-600">Data final<input type="date" value={historyEnd} min={historyStart} onChange={event => setHistoryEnd(event.target.value)} className="mt-1 w-full border px-3 py-2 text-sm" /></label>
-            <button type="button" onClick={() => void loadHistory()} disabled={historyBusy} className="rounded-lg bg-[var(--navy)] px-4 py-2.5 text-sm font-semibold text-white">{historyBusy ? "Consultando…" : "Consultar"}</button>
+            <button type="button" onClick={() => void loadHistory()} disabled={historyBusy} className="rounded-lg bg-[var(--gold-dark)] px-4 py-2.5 text-sm font-semibold text-[#11100e]">{historyBusy ? "Consultando…" : "Consultar"}</button>
           </div>
           {historyError && <p role="alert" className="mt-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{historyError}</p>}
           {historyData && historyData.mode === mode && (mode !== "teste" || historyData.testSessionId === sessionId)

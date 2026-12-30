@@ -7,10 +7,11 @@
     <h1>{{ saudacao }}, <b>{{ portal_user.nome.split()[0] }}</b>.</h1>
     <p>Este é o resumo das empresas que você acompanha.</p>
   </div>
-  {% set n_at = 2 + (1 if portal_user.crm else 0) + (1 if acesso_juridico else 0) + (2 if portal_user.admin else 0) %}
-  <div class="ini-atalhos" style="--cols:{{ n_at if n_at <= 4 else 3 }}">
+  {% set n_at = 3 + (1 if portal_user.crm else 0) + (1 if acesso_juridico else 0) + (2 if portal_user.admin else 0) %}
+  <div class="ini-atalhos" style="--cols:{{ n_at if n_at <= 4 else 4 }}">
     <a class="ini-atalho" href="{{ url_for('portal_grupo') }}">{{ ic('apps') }}<span><b>Empresas</b><small>Módulos de cada empresa</small></span>{{ ic('chevron_right') }}</a>
     <a class="ini-atalho" href="{{ url_for('portal_treinamentos') }}">{{ ic('school') }}<span><b>Treinamentos</b><small>{{ n_trein }} conteúdo{{ 's' if n_trein != 1 }} disponíve{{ 'is' if n_trein != 1 else 'l' }}</small></span>{{ ic('chevron_right') }}</a>
+    <a class="ini-atalho ini-ponto-atalho" href="/ponto">{{ ic('timer') }}<span><b>Ponto</b><small>Registre sua jornada</small></span>{{ ic('chevron_right') }}</a>
     {% if portal_user.crm %}<a class="ini-atalho" href="{{ url_for('portal_crm') }}">{{ ic('handshake') }}<span><b>CRM Geral</b><small>Comercial do Grupo</small></span>{{ ic('chevron_right') }}</a>{% endif %}
     {% if acesso_juridico %}<a class="ini-atalho" href="{{ url_for('juridico.geral') }}">{{ ic('account_balance') }}<span><b>Jurídico Geral</b><small>Casos e demandas jurídicas do Grupo</small></span>{{ ic('chevron_right') }}</a>{% endif %}
     {% if portal_user.admin %}

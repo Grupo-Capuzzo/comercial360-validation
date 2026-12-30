@@ -16,6 +16,10 @@
 .ini-atalho b { font-family: var(--font-head); font-size: .95rem; }
 .ini-atalho small { color: color-mix(in srgb, var(--on-primary) 65%, transparent); font-size: .78rem; }
 .ini-atalho > .ms:last-child { color: var(--accent); width: 1.3rem; height: 1.3rem; }
+.ini-ponto-atalho { background: #c6a348; color: #11100e; }
+.ini-ponto-atalho > .ms:first-child { background: #e5d282; color: #11100e; }
+.ini-ponto-atalho small { color: rgba(17, 16, 14, .76); }
+.ini-ponto-atalho > .ms:last-child { color: #11100e; }
 
 /* Indicadores */
 .ini-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; margin-bottom: 1.6rem; }

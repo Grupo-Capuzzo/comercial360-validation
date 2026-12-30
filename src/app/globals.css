@@ -1,5 +1,23 @@
 @import "tailwindcss";
 
+html[data-tema="escuro"] main[data-ponto-shell="true"] {
+  background: #101216;
+  color: #e8e6e1;
+}
+
+html[data-tema="escuro"] main[data-ponto-shell="true"] > header {
+  border-color: rgba(232, 230, 225, .14);
+  background: #181b21;
+  color: #e8e6e1;
+}
+
+main[data-ponto-shell="true"] .ponto-shell-logo-dark { display: block; }
+main[data-ponto-shell="true"] .ponto-shell-logo-light { display: none; }
+html[data-tema="escuro"] main[data-ponto-shell="true"] .ponto-shell-logo-dark { display: none; }
+html[data-tema="escuro"] main[data-ponto-shell="true"] .ponto-shell-logo-light { display: block; }
+main[data-ponto-shell="true"] > header .ponto-shell-logo-dark,
+main[data-ponto-shell="true"] > header .ponto-shell-logo-light { height: 2.25rem; width: auto; }
+
 :root {
   --font-montserrat: Montserrat;
   --font-nunito: Nunito;
