@@ -21,7 +21,7 @@
       <th class="num">A receber hoje</th><th class="num">Em atraso</th><th>Situação</th></tr></thead>
     <tbody>{% for t in lista %}
       <tr class="clic" onclick="location.href='{{ url_for('titulos.titulo', slug=empresa.slug, tid=t.id) }}'"><td class="mono">{{ t.loan_number or ('#' ~ t.id) }}</td><td><b>{{ t.cliente_nome }}</b></td>
-        <td class="num">{{ moeda(t.original_amount) }}</td><td class="num">{{ t.pagas }}/{{ t.parcelas|length }}</td><td class="num">{{ pct(t.taxa) }}</td>
+        <td class="num">{{ moeda(t.original_amount) }}</td><td class="num">{% set tot = t.installments_count if (t.installments_count or 0) > (t.parcelas|length) else (t.parcelas|length) %}{{ t.pagas + tot - t.parcelas|length }}/{{ tot }}</td><td class="num">{% if t.taxa %}{{ pct(t.taxa) }}{% else %}<span class="pr-st aviso">definir</span>{% endif %}</td>
         <td class="num">{{ moeda(t.saldo) if t.status in ['active', 'overdue'] else '—' }}</td>
         <td class="num {{ 'tp-neg' if t.saldo_atraso }}">{{ moeda(t.saldo_atraso) if t.saldo_atraso else '—' }}</td>
         <td><span class="pr-st {{ t.st_cls }}">{{ t.status_nome }}</span>{% if t.dias_atraso %} <span class="pr-st risco">{{ t.dias_atraso }}d</span>{% endif %}</td></tr>
