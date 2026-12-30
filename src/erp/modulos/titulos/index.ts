@@ -205,12 +205,77 @@ export async function atualizar_titulos(ids: number[] | null = null) {
   return n;
 }
 
+// ───────────────────────── títulos lançados direto no contas a receber ─────────────────────────
+const CATS_TITULO = ["Parcela de Titulos", "Quitação de Titulos", "Juros de Titulo", "Juros de Prorrogação"];
+
+/** Conta a receber de título (categoria ou rateio de título) lançada direto no Finanças, ainda sem título:
+ *  vira um título "ANT-xxx" (um por grupo de parcelas), com a taxa a definir. Assim aparece na área de Títulos
+ *  e entra no recálculo diário assim que a taxa for informada. */
+export async function importar_lancamentos_soltos(): Promise<number[]> {
+  const cats = await q(`SELECT id, nome FROM financas_categorias WHERE empresa_slug = ? AND tipo = 'receita' AND lower(nome) IN (${CATS_TITULO.map(() => "lower(?)").join(",")})`, [EMPRESA, ...CATS_TITULO]);
+  if (!cats.length) return [];
+  const ids = cats.map((c: any) => Number(c.id));
+  const ph = ids.map(() => "?").join(",");
+  const eh_principal = new Set(cats.filter((c: any) => /parcela|quita/i.test(c.nome)).map((c: any) => Number(c.id)));
+  const soltos = await q(`SELECT l.* FROM financas_lancamentos l WHERE l.empresa_slug = ? AND l.tipo = 'receber' AND COALESCE(l.cancelado, 0) = 0
+      AND (l.categoria_id IN (${ph}) OR EXISTS (SELECT 1 FROM financas_rateios r WHERE r.lancamento_id = l.id AND r.categoria_id IN (${ph})))
+      AND NOT EXISTS (SELECT 1 FROM private_loan_installments i WHERE i.lancamento_id = l.id)
+      AND COALESCE((SELECT SUM(b.valor + COALESCE(b.desconto, 0)) FROM financas_baixas b WHERE b.lancamento_id = l.id), 0) < l.valor
+      ORDER BY l.pessoa_id, l.grupo, l.parcela, l.vencimento, l.id`, [EMPRESA, ...ids, ...ids]);
+  if (!soltos.length) return [];
+  const grupos = new Map<string, any[]>();
+  for (const l of soltos) { const k = l.grupo ? `${l.pessoa_id}|${l.grupo}` : `l${l.id}`; (grupos.get(k) ?? grupos.set(k, []).get(k)!).push(l); }
+  const rats = await q(`SELECT lancamento_id, categoria_id, valor FROM financas_rateios WHERE lancamento_id IN (${soltos.map(() => "?").join(",")})`, soltos.map((l: any) => l.id));
+  const ult = await q1("SELECT MAX(CAST(SUBSTR(loan_number, 5) AS INTEGER)) AS n FROM private_loans WHERE loan_number LIKE 'ANT-%'");
+  let seq = Number(ult?.n ?? 0);
+  const dia = hoje(), momento = agora(), novos: number[] = [];
+  for (const lista of grupos.values()) {
+    const pes: any = await q1("SELECT * FROM financas_pessoas WHERE id = ?", [lista[0].pessoa_id]);
+    if (!pes) continue;
+    const doc = so_digitos(pes.documento);
+    let cli: any = doc ? (await q("SELECT id, document FROM private_loan_clients", [])).find((c: any) => so_digitos(c.document) === doc) : null;
+    if (!cli) cli = await q1("SELECT id FROM private_loan_clients WHERE lower(name) = lower(?) LIMIT 1", [pes.nome]);
+    const pcid = cli ? cli.id : (await run("INSERT INTO private_loan_clients (name, document, email, phone, pix_key, notes, status, created_at, updated_at, cep, logradouro, numero, complemento, bairro, cidade, uf) " +
+      "VALUES (?, ?, ?, ?, ?, 'Cliente de título lançado no contas a receber', 'ativo', ?, ?, ?, ?, '', '', ?, ?, ?)",
+    [pes.nome, pes.documento || "", pes.email || "", pes.telefone || "", pes.pix_chave || "", momento, momento, pes.cep || "", pes.logradouro || "", pes.bairro || "", pes.cidade || "", pes.uf || ""])).lastrowid;
+    const partes = lista.map((l: any) => {
+      const rs = rats.filter((r: any) => Number(r.lancamento_id) === Number(l.id));
+      let pri = 0, jur = 0;
+      if (rs.length) for (const r of rs) { if (eh_principal.has(Number(r.categoria_id))) pri += Number(r.valor); else jur += Number(r.valor); }
+      else if (eh_principal.has(Number(l.categoria_id))) pri = Number(l.valor); else jur = Number(l.valor);
+      return { l, pri: pri / 100, jur: jur / 100, valor: Number(l.valor) / 100 };
+    });
+    const venc = lista.map((l: any) => String(l.vencimento).slice(0, 10)).sort();
+    const total = Math.max(lista.length, ...lista.map((l: any) => Number(l.parcelas || 1)));
+    seq += 1;
+    const atraso = venc[0] < dia;
+    const tid = (await run("INSERT INTO private_loans (private_client_id, loan_number, original_amount, contracted_amount, interest_rate_monthly, interest_rate_daily, interest_type, calculation_method, " +
+      "start_date, first_due_date, final_due_date, installments_count, installment_amount, status, notes, created_at, updated_at, empresa_slug, origem, externo_id) " +
+      "VALUES (?, ?, ?, ?, 0, 0, 'compound', 'price', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'manual', ?)",
+    [pcid, `ANT-${String(seq).padStart(3, "0")}`, r2(partes.reduce((a, p) => a + p.pri, 0)), r2(partes.reduce((a, p) => a + p.valor, 0)),
+      venc[0], venc[0], venc[venc.length - 1], total, partes[0].valor, atraso ? "overdue" : "active",
+      "Título lançado direto no contas a receber. Informe a taxa de juros para o sistema atualizar os atrasos.", momento, momento, EMPRESA, String(lista[0].id)])).lastrowid!;
+    let n = 0;
+    for (const p of partes) {
+      n += 1;
+      const v = String(p.l.vencimento).slice(0, 10);
+      await run("INSERT INTO private_loan_installments (loan_id, installment_number, due_date, principal_amount, interest_amount, installment_amount, paid_amount, paid_date, status, notes, created_at, updated_at, lancamento_id, saldo_atualizado, encargos, atualizado_em) " +
+        "VALUES (?, ?, ?, ?, ?, ?, 0, NULL, ?, ?, ?, ?, ?, ?, 0, '')",
+      [tid, Number(p.l.parcela) || n, v, p.pri, p.jur, p.valor, v < dia ? "overdue" : "open", `Lançamento ${p.l.id}`, momento, momento, p.l.id, p.valor]);
+      if (!p.l.grupo) await run("UPDATE financas_lancamentos SET grupo = ? WHERE id = ?", [`tp${tid}`, p.l.id]);
+    }
+    novos.push(Number(tid));
+  }
+  if (novos.length) await atualizar_titulos(novos);
+  return novos;
+}
+
 /** Roda a atualização uma vez por dia (na primeira visita do dia e pelo relógio do servidor). */
 export async function atualizar_se_preciso() {
   const dia = hoje();
   if ((await lerConfig("titulos_atualizado_em", "")) === dia) return false;
   await gravarConfig("titulos_atualizado_em", dia);
-  try { await atualizar_titulos(); } catch (e: any) { console.error("[titulos] atualização diária falhou:", e?.message ?? e); await gravarConfig("titulos_atualizado_em", ""); }
+  try { await importar_lancamentos_soltos(); await atualizar_titulos(); } catch (e: any) { console.error("[titulos] atualização diária falhou:", e?.message ?? e); await gravarConfig("titulos_atualizado_em", ""); }
   return true;
 }
 
@@ -294,6 +359,7 @@ export function registrar() {
 
   get("titulos.painel", "/financas/<slug>/titulos/painel", async (slug: string) => {
     if (slug !== EMPRESA) abort(404);
+    try { await importar_lancamentos_soltos(); } catch (e: any) { console.error("[titulos] títulos do contas a receber:", e?.message ?? e); }
     await atualizar_se_preciso();
     const dia = hoje();
     const lista = await titulos_calculados(await titulos("WHERE l.status IN ('active', 'overdue')"));
@@ -339,6 +405,7 @@ export function registrar() {
   // Lista de títulos
   get("titulos.lista", "/financas/<slug>/titulos/lista", async (slug: string) => {
     if (slug !== EMPRESA) abort(404);
+    try { await importar_lancamentos_soltos(); } catch (e: any) { console.error("[titulos] títulos do contas a receber:", e?.message ?? e); }
     const st = String(request().args.get("status", "") || "");
     const busca = String(request().args.get("q", "") || "").trim().toLowerCase();
     let lista = await titulos_calculados(await titulos());
