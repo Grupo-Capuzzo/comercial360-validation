@@ -105,7 +105,8 @@
         </div>
         <div class="cz-det">
           <span>Vence {{ data_br(s.vencimento) }}{% if s.dif_dias %} <span class="dif">({{ s.dif_dias }} dia(s) de diferença)</span>{% else %} <span class="ok">mesma data</span>{% endif %}</span>
-          <span>Em aberto {{ moeda(s.saldo) }}{% if s.valor_ok %} <span class="ok">valor igual</span>{% elif s.parcial %} <span class="dif">pagamento parcial · ficam {{ moeda(s.resta) }}</span>{% else %} <span class="dif">dif. {{ moeda(s.dif_valor) }}</span>{% endif %}</span>
+          {% if s.titulo and s.saldo_hoje != s.saldo %}<span class="ok" title="Título privado: o contas a receber é corrigido todo dia; aqui vale o que era devido no dia do pagamento">título · devido em {{ data_br(x.data) }}: {{ moeda(s.saldo) }} (hoje {{ moeda(s.saldo_hoje) }})</span>{% endif %}
+          <span>{{ 'Devido na data' if s.titulo else 'Em aberto' }} {{ moeda(s.saldo) }}{% if s.valor_ok %} <span class="ok">valor igual</span>{% elif s.parcial %} <span class="dif">pagamento parcial · ficam {{ moeda(s.resta) }}</span>{% else %} <span class="dif">dif. {{ moeda(s.dif_valor) }}</span>{% endif %}</span>
           {% if s.nome_ok %}<span class="ok">nome confere</span>{% endif %}
         </div>
         <div class="cz-acoes">

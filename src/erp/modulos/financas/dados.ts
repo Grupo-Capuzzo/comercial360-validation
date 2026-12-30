@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import { Conn, PyDate, getConnection as conexaoNova, pyRound, ultimoDiaMes } from "../../core/flask";
 import { apagarArquivo, salvarArquivo } from "../../core/arquivos";
 import { ArquivoEnviado } from "../../core/http";
+import { situacao_parcela } from "../titulos/calc";
 
 export const TIPOS_SALDO = ["corrente", "poupanca", "aplicacao", "caixa"]; // tipos que compõem o saldo do painel
 export const TIPOS_CONTA: Record<string, string> = {
@@ -533,6 +534,40 @@ export function nota_conciliacao(linha: any, l: any, tk_linha?: Set<string>): an
   return { nota, dif_valor: dif, dif_dias: dias, nome_ok: nn >= 0.5, valor_ok: dif <= 1, parcial, resta: parcial ? aberto - alvo : 0 };
 }
 
+// ───────────────────────── títulos privados: valor devido na data do pagamento ─────────────────────────
+// O contas a receber de um título é atualizado todo dia (juros de atraso). Na conciliação, o que importa é o valor
+// devido NA DATA em que o cliente pagou (linha do extrato), e não o valor de hoje.
+export async function titulos_dos_lancamentos(ids: number[]): Promise<Map<number, any>> {
+  const out = new Map<number, any>();
+  if (!ids.length) return out;
+  const ps = await q(`SELECT i.lancamento_id, i.loan_id, i.due_date, i.principal_amount, i.interest_amount, i.installment_amount, l.interest_rate_monthly AS taxa
+      FROM private_loan_installments i JOIN private_loans l ON l.id = i.loan_id WHERE i.lancamento_id IN (${marcas(ids.length)})`, ids);
+  if (!ps.length) return out;
+  const lids = ps.map((p: any) => Number(p.lancamento_id));
+  const bx = await q(`SELECT lancamento_id, data, valor, desconto FROM financas_baixas WHERE lancamento_id IN (${marcas(lids.length)})`, lids);
+  for (const p of ps) {
+    const base = { vencimento: String(p.due_date).slice(0, 10), principal: Number(p.principal_amount || 0), juros: Number(p.interest_amount || 0) };
+    if (!base.principal && !base.juros) base.principal = Number(p.installment_amount || 0);
+    const pags = bx.filter((b: any) => Number(b.lancamento_id) === Number(p.lancamento_id))
+      .map((b: any) => ({ data: String(b.data).slice(0, 10), valor: (Number(b.valor || 0) + Number(b.desconto || 0)) / 100 }));
+    out.set(Number(p.lancamento_id), { loan_id: Number(p.loan_id), base, taxa: Number(p.taxa || 0), pags });
+  }
+  return out;
+}
+
+/** Centavos devidos na data (encargos de atraso só até aquele dia; pagamentos anteriores já abatidos). */
+export function devido_titulo_em(t: any, data: string): number {
+  return Math.round(situacao_parcela(t.base, t.pags, t.taxa, data).saldo * 100);
+}
+
+/** Lançamento visto "na data da linha": para títulos, o saldo passa a ser o devido naquela data. */
+function na_data(l: any, tit: Map<number, any>, data: string): any {
+  const t = tit.get(Number(l.id));
+  if (!t || l.tipo !== "receber") return l;
+  const dev = devido_titulo_em(t, data);
+  return { ...l, saldo: dev, saldo_hoje: l.saldo, titulo: true, titulo_loan: t.loan_id };
+}
+
 /** Sugestões para várias linhas de uma vez (uma consulta só): lançamentos em aberto do mesmo tipo, com a nota. */
 export async function sugestoes_lote(slug: string, linhas: any[], limite = 4): Promise<void> {
   if (!linhas.length) return;
@@ -540,13 +575,15 @@ export async function sugestoes_lote(slug: string, linhas: any[], limite = 4): P
   const de = PyDate.fromisoformat(datas[0]).addDays(-60).isoformat(), ate = PyDate.fromisoformat(datas[datas.length - 1]).addDays(60).isoformat();
   const cands = (await completar(await q("SELECT * FROM financas_lancamentos WHERE empresa_slug = ? AND cancelado = 0 AND vencimento BETWEEN ? AND ?" +
     filtro_consideradas() + " ORDER BY id", [slug, de, ate]), slug)).filter((l) => ["aberto", "vencido", "parcial"].includes(l.situacao));
+  const tit = await titulos_dos_lancamentos(cands.filter((l: any) => l.tipo === "receber").map((l: any) => Number(l.id)));
   for (const x of linhas) {
     const tipo = x.valor > 0 ? "receber" : "pagar";
     const tk = _tokens(x.descricao);
     const alvo = Math.abs(x.valor);
     const lista: any[] = [];
-    for (const l of cands) {
-      if (l.tipo !== tipo) continue;
+    for (const l0 of cands) {
+      if (l0.tipo !== tipo) continue;
+      const l = na_data(l0, tit, x.data);
       const n = nota_conciliacao(x, l, tk);
       if (Math.abs(l.saldo - alvo) > alvo * 0.3 + 100 && !n.nome_ok) continue;
       if (n.nota < 35) continue;
@@ -579,7 +616,8 @@ export async function buscar_para_conciliar(slug: string, linha: any, termo: str
   }
   const lst = (await completar(await q(sql + " ORDER BY vencimento DESC, id DESC LIMIT 300", p), slug)).filter((l) => ["aberto", "vencido", "parcial"].includes(l.situacao));
   const tk = _tokens(linha.descricao);
-  for (const l of lst) Object.assign(l, nota_conciliacao(linha, l, tk));
+  const tit = await titulos_dos_lancamentos(lst.map((l: any) => Number(l.id)));
+  for (let i = 0; i < lst.length; i++) { lst[i] = na_data(lst[i], tit, linha.data); Object.assign(lst[i], nota_conciliacao(linha, lst[i], tk)); }
   ordenar(lst, (l: any) => [-l.nota, l.dif_valor]);
   return lst.slice(0, 30);
 }

@@ -753,12 +753,20 @@ export function registrar() {
 
   /** Baixa o lançamento com a linha do extrato e marca a linha como conciliada. */
   async function _conciliar(slug: string, x: any, l: any, quitar: boolean, uid: any) {
+    // Título privado: vale o valor devido na data do pagamento (o lançamento de hoje já tem juros de atraso a mais).
+    const tit = await d.titulos_dos_lancamentos([Number(l.id)]);
+    const t = tit.get(Number(l.id));
+    if (t && l.tipo === "receber") l = { ...l, saldo: d.devido_titulo_em(t, x.data) };
     const valor = Math.abs(x.valor);
     const juros = Math.max(valor - l.saldo, 0);
     const desconto = quitar ? Math.max(l.saldo - valor, 0) : 0;
     const [, mid] = await d.registrar_baixa(slug, l, x.conta_id, x.data, valor, juros, desconto, uid);
     await d.ex("UPDATE financas_movimentos SET conciliado = 1, fitid = ? WHERE id = ?", [x.fitid, mid]);
     await d.ex("UPDATE financas_extrato_importado SET status = 'conciliado', movimento_id = ? WHERE id = ?", [mid, x.id]);
+    if (t) { // recalcula o título na hora: a parcela fecha com o que foi pago na data (ou fica só a diferença)
+      try { const T = await import("../titulos/index"); await T.atualizar_titulos([t.loan_id]); } catch (e: any) { console.error("[conciliação] título:", e?.message ?? e); }
+    }
+    return l;
   }
 
   // Buscar lançamento em aberto para uma linha (tela de conciliação)
@@ -768,7 +776,7 @@ export function registrar() {
     const itens = await d.buscar_para_conciliar(slug, x, String(request().args.get("q") || ""));
     return jsonify({ itens: itens.map((l: any) => ({
       id: l.id, descricao: l.descricao, pessoa: l.pessoa_nome || "", categoria: l.categoria_nome || "", vencimento: d.data_br(l.vencimento),
-      saldo: d.moeda(l.saldo), nota: l.nota, maior: l.saldo > Math.abs(x.valor), resta: d.moeda(Math.max(l.saldo - Math.abs(x.valor), 0)),
+      saldo: d.moeda(l.saldo) + (l.titulo && l.saldo_hoje !== l.saldo ? ` em ${d.data_br(x.data)} (hoje ${d.moeda(l.saldo_hoje)})` : ""), nota: l.nota, maior: l.saldo > Math.abs(x.valor), resta: d.moeda(Math.max(l.saldo - Math.abs(x.valor), 0)),
     })) });
   });
 
@@ -853,8 +861,8 @@ export function registrar() {
         return redirect(volta);
       }
       const quitar = f.get("forma") === "quitar" || !!f.get("quitar");
-      await _conciliar(slug, x, l, quitar, u.id);
-      const resta = l.saldo - Math.abs(x.valor);
+      const lc = await _conciliar(slug, x, l, quitar, u.id);
+      const resta = lc.saldo - Math.abs(x.valor);
       flash(resta > 0 && !quitar ? `Baixa parcial conciliada. Ficam ${d.moeda(resta)} em aberto nesse lançamento.` : "Conciliado.", "ok");
       return redirect(volta);
     }
